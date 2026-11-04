@@ -1498,3 +1498,61 @@ Describe 'Namespace registry' {
         $global:CapturedNamespace.Count | Should -Be 1
     }
 }
+
+Describe 'Pipeline input records' {
+	BeforeAll {
+		Import-Module "$PSScriptRoot/powerxml.psm1" -Force -DisableNameChecking
+	}
+
+	Context "<Name>" -ForEach @(
+		@{ Name = "xmlcalabash" }, @{ Name = "morganaxproc" }
+	) {
+		BeforeAll {
+			$script:PipelineParams = @{
+				PackageResolution = @{ TargetComposition = "pester-tests" }
+				Processor = $Name
+				Pipeline = "$PSScriptRoot/test_data/xmlpassthru.xpl"
+			}
+		}
+
+		It "Should run once per record for XML strings" {
+			$params = $script:PipelineParams
+			$result = @("<one/>", "<two/>", "<three/>") | Transform-PXXml @params
+			$text = $result -join "`n"
+			$text | Should -Match "<one"
+			$text | Should -Match "<two"
+			$text | Should -Match "<three"
+		}
+
+		It "Should run once per record for XML objects" {
+			$params = $script:PipelineParams
+			$docs = @([xml]"<alpha/>", [xml]"<beta/>")
+			$text = ($docs | Transform-PXXml @params) -join "`n"
+			$text | Should -Match "<alpha"
+			$text | Should -Match "<beta"
+		}
+
+		It "Should process a single record" {
+			$params = $script:PipelineParams
+			(("<only/>" | Transform-PXXml @params) -join "`n") | Should -Match "<only"
+		}
+
+		It "Should not run the processor for zero records" {
+			$params = $script:PipelineParams
+			@() | Transform-PXXml @params | Should -BeNullOrEmpty
+		}
+	}
+
+	Context "XSLT" {
+		It "Should transform every pipeline record" {
+			$params = @{
+				Processing = "xslt"
+				Processor = "dotnet"
+				Pipeline = "$PSScriptRoot/test_data/identity.xsl"
+			}
+			$text = (@("<one/>", "<two/>") | Transform-PXXml @params) -join "`n"
+			$text | Should -Match "<one"
+			$text | Should -Match "<two"
+		}
+	}
+}

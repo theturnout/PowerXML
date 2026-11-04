@@ -525,7 +525,17 @@ function Transform-PXXml {
         [string]$MultiplexOutput,
         [string]$ClassPath
     )
-    
+
+    begin {
+        # The body below runs once per pipeline record and reassigns these
+        $originalInPort = $InPort
+        $originalOutPort = $OutPort
+    }
+
+    process {
+    $InPort = $originalInPort
+    $OutPort = $originalOutPort
+
     if ($PSCmdlet.ParameterSetName -eq "Step" -and $Processing -ne "xproc") {
         throw "-Step is only supported for XProc processing. Use -Pipeline to run XSLT stylesheets."
     }
@@ -829,6 +839,9 @@ function Transform-PXXml {
         
         # Get input XML from inPort 'source' key, or use first value
         $inputXmlPath = $null
+        if ($null -ne $InputObject -and -not ($inPortProcessed -and $inPortProcessed.Count -gt 0)) {
+            $inPortProcessed = @{ source = Resolve-PXXmlInput -InputObject $InputObject -Extension "xml" }
+        }
         if ($inPortProcessed -and $inPortProcessed.Count -gt 0) {
             if ($inPortProcessed.ContainsKey('source')) {
                 $inputXmlPath = $inPortProcessed['source']
@@ -935,4 +948,5 @@ function Transform-PXXml {
     #  if ($null -ne $tempPipelineFile -and (Test-Path $tempPipelineFile)) {
     #      Remove-Item -Path $tempPipelineFile -Force -ErrorAction SilentlyContinue
     #  }
+    }
 }

@@ -194,6 +194,8 @@ $xmlInput | Transform-PXXml `
 	-OutPort @{ "result" = "./output.xml" }
 ```
 
+Each piped record is a separate invocation, like other PowerShell cmdlets: `"<a/>", "<b/>" | Transform-PXXml ...` runs the pipeline twice and emits one result per record, and zero records run nothing. To pass several documents to a single run as a document sequence, bind them to a port with `-InPort @{ source = @($doc1, $doc2) }` (see below). If `-OutPort` names a file, each record's run overwrites it, so use stdout when piping multiple records.
+
 ---
 
 ### Document Sequences as Object Arrays
