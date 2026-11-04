@@ -6,7 +6,7 @@ The path to the XSLT stylesheet file.
 .PARAMETER InputXml
 The path to the input XML file, or an XML object/string.
 .PARAMETER OutputFile
-Optional path to write the output. If not specified, returns output as string.
+Optional path to write the output. If not specified, returns output as string. Serialization follows the stylesheet's xsl:output (method, indent, omit-xml-declaration, encoding). Files honor the encoding; returned strings are UTF-16 so a declaration reports utf-16.
 .PARAMETER Parameters
 Optional hashtable of XSLT parameters.
 #>
@@ -42,10 +42,14 @@ function Invoke-DotNetXslt {
     $xmlReader = [System.Xml.XmlReader]::Create($InputXml)
     
     try {
+        # The compiled stylesheet's xsl:output settings (method, indent,
+        # omit-xml-declaration, encoding, ...) drive serialization
+        $writerSettings = $xslt.OutputSettings.Clone()
         if ($OutputFile) {
-            $writerSettings = New-Object System.Xml.XmlWriterSettings
-            $writerSettings.Indent = $true
-            $writerSettings.Encoding = [System.Text.Encoding]::UTF8
+            # Files are BOM-free unless the stylesheet asks for another encoding
+            if ($writerSettings.Encoding.CodePage -eq 65001) {
+                $writerSettings.Encoding = New-Object System.Text.UTF8Encoding($false)
+            }
             $xmlWriter = [System.Xml.XmlWriter]::Create($OutputFile, $writerSettings)
             try {
                 $xslt.Transform($xmlReader, $argList, $xmlWriter)
@@ -56,10 +60,9 @@ function Invoke-DotNetXslt {
             return $null
         }
         else {
+            # Returned strings are UTF-16 in memory, so any XML declaration
+            # reports utf-16 regardless of the stylesheet's encoding
             $stringWriter = New-Object System.IO.StringWriter
-            $writerSettings = New-Object System.Xml.XmlWriterSettings
-            $writerSettings.Indent = $true
-            $writerSettings.OmitXmlDeclaration = $false
             $xmlWriter = [System.Xml.XmlWriter]::Create($stringWriter, $writerSettings)
             try {
                 $xslt.Transform($xmlReader, $argList, $xmlWriter)

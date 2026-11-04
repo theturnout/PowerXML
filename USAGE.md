@@ -269,6 +269,10 @@ Transform-PXXml
 
 When a purl resolves to a directory, a file selector is required; ambiguous `filename` matches throw. Single-file artifacts are used directly. Purls that fail to resolve throw a clear error naming the purl and the expected selectors.
 
+## XSLT Output Serialization
+
+The `dotnet` processor serializes according to the stylesheet's `xsl:output` (method, indent, omit-xml-declaration, encoding). Output is not indented unless the stylesheet asks for it. Files written through `-OutPort` use the stylesheet's encoding (BOM-free UTF-8 by default). Returned strings are UTF-16 in memory, so an XML declaration in a returned string reports `utf-16` even when the stylesheet requests another encoding.
+
 ## Running Without PolyglotPM
 
 Tools that manage their own jars (or ship a processor layout that PolyglotPM's directory conventions do not match) can pass a ready-made Java classpath with `-ClassPath` (XProc only). The classpath is used verbatim — order is preserved — and dependency resolution, processor discovery, and config generation are all bypassed:

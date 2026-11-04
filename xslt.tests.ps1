@@ -704,3 +704,96 @@ namespace PhoenixmlDb.Xslt {
         }
     }
 }
+
+Describe '.NET XSLT output settings' {
+	BeforeAll {
+		Import-Module "$PSScriptRoot/powerxml.psm1" -Force -DisableNameChecking
+		$script:Wrapper = {
+			param([string]$Output, [string]$Body)
+			"<xsl:stylesheet version=`"1.0`" xmlns:xsl=`"http://www.w3.org/1999/XSL/Transform`">$Output<xsl:template match=`"/`">$Body</xsl:template></xsl:stylesheet>"
+		}
+		function script:Invoke-Dotnet {
+			param([string]$Xsl, [string]$Xml = "<root><a>1</a></root>", [string]$OutFile)
+			$xslFile = Join-Path $TestDrive "$([guid]::NewGuid()).xsl"
+			$xmlFile = Join-Path $TestDrive "$([guid]::NewGuid()).xml"
+			Set-Content -LiteralPath $xslFile -Value $Xsl -Encoding UTF8
+			Set-Content -LiteralPath $xmlFile -Value $Xml -Encoding UTF8
+			$params = @{
+				Processing = "xslt"
+				Processor = "dotnet"
+				Pipeline = $xslFile
+				InPort = $xmlFile
+			}
+			if ($OutFile) { $params.OutPort = $OutFile }
+			Transform-PXXml @params
+		}
+	}
+
+	It "Should return text output as a string" {
+		$xsl = & $script:Wrapper '<xsl:output method="text"/>' 'plain text'
+		(Invoke-Dotnet -Xsl $xsl) | Should -Be "plain text"
+	}
+
+	It "Should write text output to a file" {
+		$xsl = & $script:Wrapper '<xsl:output method="text"/>' 'plain text'
+		$out = Join-Path $TestDrive "text.txt"
+		Invoke-Dotnet -Xsl $xsl -OutFile $out
+		[System.IO.File]::ReadAllText($out) | Should -Be "plain text"
+	}
+
+	It "Should serialize HTML output" {
+		$xsl = & $script:Wrapper '<xsl:output method="html"/>' '<html><body><br/></body></html>'
+		$result = Invoke-Dotnet -Xsl $xsl
+		$result | Should -Match "<br>"
+		$result | Should -Not -Match "<br\s*/>"
+	}
+
+	It "Should keep XML output well formed with a declaration" {
+		$xsl = & $script:Wrapper '<xsl:output method="xml"/>' '<out><xsl:value-of select="/root/a"/></out>'
+		$result = Invoke-Dotnet -Xsl $xsl
+		$result | Should -Match "^<\?xml "
+		([xml]$result).out | Should -Be "1"
+	}
+
+	It "Should honor omit-xml-declaration" {
+		$xsl = & $script:Wrapper '<xsl:output omit-xml-declaration="yes"/>' '<out/>'
+		(Invoke-Dotnet -Xsl $xsl) | Should -Be "<out />"
+	}
+
+	It "Should honor indent" {
+		$xsl = & $script:Wrapper '<xsl:output omit-xml-declaration="yes" indent="yes"/>' '<out><in/></out>'
+		(Invoke-Dotnet -Xsl $xsl) | Should -Match "\r?\n\s+<in />"
+	}
+
+	It "Should not indent unless requested" {
+		$xsl = & $script:Wrapper '<xsl:output omit-xml-declaration="yes"/>' '<out><in/></out>'
+		(Invoke-Dotnet -Xsl $xsl) | Should -Be "<out><in /></out>"
+	}
+
+	It "Should allow multiple top-level nodes with omit-xml-declaration" {
+		$xsl = & $script:Wrapper '<xsl:output omit-xml-declaration="yes"/>' '<a/><b/>'
+		(Invoke-Dotnet -Xsl $xsl) | Should -Be "<a /><b />"
+	}
+
+	It "Should preserve whitespace text nodes" {
+		$xsl = & $script:Wrapper '<xsl:output method="text"/>' 'a  b'
+		(Invoke-Dotnet -Xsl $xsl) | Should -Be "a  b"
+	}
+
+	It "Should write BOM-free UTF-8 files by default" {
+		$xsl = & $script:Wrapper '<xsl:output method="xml"/>' '<out/>'
+		$out = Join-Path $TestDrive "utf8.xml"
+		Invoke-Dotnet -Xsl $xsl -OutFile $out
+		$bytes = [System.IO.File]::ReadAllBytes($out)
+		$bytes[0] | Should -Be 0x3C
+	}
+
+	It "Should write files in the stylesheet's non-UTF-8 encoding" {
+		$xsl = & $script:Wrapper '<xsl:output method="xml" encoding="ISO-8859-1"/>' "<out>$([char]0xE9)</out>"
+		$out = Join-Path $TestDrive "latin1.xml"
+		Invoke-Dotnet -Xsl $xsl -OutFile $out
+		$bytes = [System.IO.File]::ReadAllBytes($out)
+		$bytes | Should -Contain 0xE9
+		[System.Text.Encoding]::ASCII.GetString($bytes) | Should -Match "ISO-8859-1"
+	}
+}
