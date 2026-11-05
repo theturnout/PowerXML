@@ -1198,7 +1198,7 @@ Describe 'Multiplex output collection' {
                 @($parts | Where-Object { $_.Headers['X-Port'] -eq 'result' }).Count | Should -Be ([int]$EmitStdout)
                 $secondary = @($parts | Where-Object { $_.Headers['X-Port'] -eq 'secondary' })
                 $secondary.Count | Should -Be 1
-                $secondary[0].Content | Should -Be '<first/>'
+                $secondary[0].Content | Should -Match '^<first/>\r?\n$'
                 $sequence = @($parts | Where-Object { $_.Headers['X-Port'] -eq 'sequence' })
                 $sequence.Count | Should -Be 2
                 $sequence[0].Content | Should -BeLike '*second*'
@@ -1553,6 +1553,30 @@ Describe 'Pipeline input records' {
 			$text = (@("<one/>", "<two/>") | Transform-PXXml @params) -join "`n"
 			$text | Should -Match "<one"
 			$text | Should -Match "<two"
+		}
+	}
+}
+
+Describe 'Multipart input decoding' {
+	BeforeAll {
+		Import-Module "$PSScriptRoot/powerxml.psm1" -Force -DisableNameChecking
+	}
+
+	Context "<Name>" -ForEach @(
+		@{ Name = "xmlcalabash" }, @{ Name = "morganaxproc" }
+	) {
+		It "Should decode a base64 XML part routed by X-Port" {
+			$mimePath = Join-Path $TestDrive "encoded.mime"
+			$message = "--bnd`nContent-Type: application/xml`nContent-Transfer-Encoding: base64`nX-Port: source`n`nPHJvb3Q+aGk8L3Jvb3Q+`n--bnd--`n"
+			[System.IO.File]::WriteAllText($mimePath, $message, (New-Object System.Text.UTF8Encoding($false)))
+			$params = @{
+				PackageResolution = @{ TargetComposition = "pester-tests" }
+				Processor = $Name
+				Pipeline = "$PSScriptRoot/test_data/xmlpassthru.xpl"
+				InPort = @{ source = $mimePath }
+			}
+			$text = (Transform-PXXml @params) -join "`n"
+			$text | Should -Match "<root>hi</root>"
 		}
 	}
 }

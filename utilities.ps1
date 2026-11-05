@@ -18,11 +18,10 @@ function Parse-PXMimeMultipart {
     $startBoundary = "--$Boundary"
     $endBoundary = "--$Boundary--"
     
-    # Normalize line endings to LF for consistent processing
-    $normalized = $MimeString -replace "`r`n", "`n"
-    
-    # Split into lines
-    $lines = $normalized -split "`n"
+    # Split into lines that keep their terminators so payload bytes (including
+    # CRLF versus LF) survive. The line break before a delimiter belongs to the
+    # delimiter, not the payload (RFC 2046).
+    $rawLines = [regex]::Split($MimeString, "(?<=\n)")
     
     $currentPart = $null
     $inHeaders = $false
@@ -30,11 +29,22 @@ function Parse-PXMimeMultipart {
     $contentLines = [System.Collections.ArrayList]::new()
     $foundEndBoundary = $false
     
-    foreach ($line in $lines) {
+    $joinPayload = {
+        param($Lines)
+        $payload = -join $Lines
+        # Drop the single line break that precedes the delimiter
+        if ($payload.EndsWith("`r`n")) { $payload.Substring(0, $payload.Length - 2) }
+        elseif ($payload.EndsWith("`n")) { $payload.Substring(0, $payload.Length - 1) }
+        else { $payload }
+    }
+
+    foreach ($rawLine in $rawLines) {
+        if ($rawLine.Length -eq 0) { continue }
+        $line = $rawLine -replace "\r?\n$", ""
         if ($line -eq $endBoundary -or $line.Trim() -eq $endBoundary) {
             # End of multipart - save current part if exists
             if ($null -ne $currentPart) {
-                $currentPart.Content = ($contentLines -join "`n").Trim()
+                $currentPart.Content = & $joinPayload $contentLines
                 [void]$parts.Add($currentPart)
             }
             $foundEndBoundary = $true
@@ -43,7 +53,7 @@ function Parse-PXMimeMultipart {
         elseif ($line -eq $startBoundary -or $line.Trim() -eq $startBoundary) {
             # Save previous part if exists
             if ($null -ne $currentPart) {
-                $currentPart.Content = ($contentLines -join "`n").Trim()
+                $currentPart.Content = & $joinPayload $contentLines
                 [void]$parts.Add($currentPart)
             }
             # Start new part
@@ -76,14 +86,14 @@ function Parse-PXMimeMultipart {
                 }
             }
             else {
-                [void]$contentLines.Add($line)
+                [void]$contentLines.Add($rawLine)
             }
         }
     }
     
     # Handle case where message doesn't end with end boundary
     if (-not $foundEndBoundary -and $null -ne $currentPart) {
-        $currentPart.Content = ($contentLines -join "`n").Trim()
+        $currentPart.Content = -join $contentLines
         [void]$parts.Add($currentPart)
     }
     
@@ -225,6 +235,122 @@ namespace PowerXML
 }
 #endregion
 
+#region MIME content decoding
+function Resolve-PXMimeTransferEncoding {
+    param([hashtable]$Headers)
+    $declared = if ($Headers) { $Headers['Content-Transfer-Encoding'] } else { $null }
+    if ([string]::IsNullOrWhiteSpace($declared)) { return 'identity' }
+    $name = $declared.Trim().ToLowerInvariant()
+    switch ($name) {
+        { $_ -in @('7bit', '8bit', 'binary') } { return 'identity' }
+        'base64' { return 'base64' }
+        'quoted-printable' { return 'quoted-printable' }
+        default { throw "Unsupported Content-Transfer-Encoding '$declared'. Supported encodings: 7bit, 8bit, binary, base64, quoted-printable." }
+    }
+}
+
+function Get-PXMimeCharset {
+    param([hashtable]$Headers)
+    $charset = 'UTF-8'
+    $contentType = if ($Headers) { $Headers['Content-Type'] } else { $null }
+    if ($contentType -match 'charset\s*=\s*"?([^\s;"]+)') {
+        $charset = $matches[1].Trim("'")
+    }
+    try {
+        return [System.Text.Encoding]::GetEncoding($charset)
+    }
+    catch {
+        # .NET Core needs the code-pages provider for names such as windows-1252
+        $provider = 'System.Text.CodePagesEncodingProvider' -as [type]
+        if ($provider) {
+            [System.Text.Encoding]::RegisterProvider($provider::Instance)
+            try { return [System.Text.Encoding]::GetEncoding($charset) } catch { }
+        }
+        throw "Unsupported charset '$charset' in Content-Type."
+    }
+}
+
+function ConvertFrom-PXQuotedPrintable {
+    param([string]$Content)
+    $bytes = [System.Collections.Generic.List[byte]]::new()
+    $text = $Content
+    $i = 0
+    while ($i -lt $text.Length) {
+        $c = $text[$i]
+        if ($c -eq '=') {
+            if ($text.Substring($i) -match '^=\r?\n') {
+                # Soft line break
+                $i += $matches[0].Length
+                continue
+            }
+            if ($i + 2 -lt $text.Length -and $text.Substring($i + 1, 2) -match '^[0-9A-Fa-f]{2}$') {
+                $bytes.Add([Convert]::ToByte($text.Substring($i + 1, 2), 16))
+                $i += 3
+                continue
+            }
+            throw "Malformed quoted-printable content near position $i."
+        }
+        if ([int]$c -gt 127) {
+            $bytes.AddRange([System.Text.Encoding]::UTF8.GetBytes([string]$c))
+        }
+        else {
+            $bytes.Add([byte][int]$c)
+        }
+        $i++
+    }
+    return , $bytes.ToArray()
+}
+
+# Returns the part's decoded payload bytes
+function Get-PXMimePartBytes {
+    param([hashtable]$MimePart)
+    $encoding = Resolve-PXMimeTransferEncoding -Headers $MimePart.Headers
+    $content = [string]$MimePart.Content
+    switch ($encoding) {
+        'base64' {
+            try {
+                return , [Convert]::FromBase64String(($content -replace '\s', ''))
+            }
+            catch {
+                throw "Malformed base64 content: $($_.Exception.Message)"
+            }
+        }
+        'quoted-printable' {
+            return , (ConvertFrom-PXQuotedPrintable -Content $content)
+        }
+        default {
+            return , (Get-PXMimeCharset -Headers $MimePart.Headers).GetBytes($content)
+        }
+    }
+}
+
+# Binary media types historically accepted unlabeled base64 text; keep that
+# only when no Content-Transfer-Encoding is declared
+function Get-PXMimeBinaryBytes {
+    param([hashtable]$MimePart, [string]$MimeType)
+    $declared = $MimePart.Headers['Content-Transfer-Encoding']
+    if ([string]::IsNullOrWhiteSpace($declared) -and
+        $MimeType -match '^image/|^audio/|^video/|^application/octet-stream$') {
+        try {
+            return , [Convert]::FromBase64String(([string]$MimePart.Content -replace '\s', ''))
+        }
+        catch [System.FormatException] { }
+    }
+    return , (Get-PXMimePartBytes -MimePart $MimePart)
+}
+
+# Returns the part's payload as text, decoding the transfer encoding and charset
+function Get-PXMimePartText {
+    param([hashtable]$MimePart)
+    if ((Resolve-PXMimeTransferEncoding -Headers $MimePart.Headers) -eq 'identity') {
+        return [string]$MimePart.Content
+    }
+    $bytes = Get-PXMimePartBytes -MimePart $MimePart
+    $text = (Get-PXMimeCharset -Headers $MimePart.Headers).GetString($bytes)
+    return $text.TrimStart([char]0xFEFF)
+}
+#endregion
+
 #region ConvertTo-PXNativeType
 <#
 .SYNOPSIS
@@ -269,23 +395,34 @@ function ConvertTo-PXNativeType {
             }
         }
         
-        # Attempt conversion based on MIME type
+        # Attempt conversion based on MIME type. Transfer encodings are decoded
+        # first; unsupported or malformed encodings throw rather than returning
+        # corrupted payloads.
+        $transferEncoding = Resolve-PXMimeTransferEncoding -Headers $headers
         switch -Regex ($mimeType) {
             '^application/xml$|^text/xml$|^application/.*\+xml$' {
                 try {
                     $xmlDoc = [System.Xml.XmlDocument]::new()
-                    $xmlDoc.LoadXml($content)
+                    if ($transferEncoding -eq 'identity') {
+                        $xmlDoc.LoadXml($content)
+                    }
+                    else {
+                        # Load from bytes so the XML declaration's encoding applies
+                        $stream = [System.IO.MemoryStream]::new([byte[]](Get-PXMimePartBytes -MimePart $MimePart))
+                        try { $xmlDoc.Load($stream) } finally { $stream.Dispose() }
+                    }
                     return $xmlDoc
                 }
-                catch {
+                catch [System.Xml.XmlException] {
                     Write-Warning "Failed to parse XML content: $_"
                     # Fall through to wrapper
                 }
             }
             
             '^application/json$|^application/.*\+json$' {
+                $jsonText = Get-PXMimePartText -MimePart $MimePart
                 try {
-                    return ($content | ConvertFrom-Json)
+                    return ($jsonText | ConvertFrom-Json)
                 }
                 catch {
                     Write-Warning "Failed to parse JSON content: $_"
@@ -295,36 +432,11 @@ function ConvertTo-PXNativeType {
             
             '^text/' {
                 # Return text types as strings directly
-                return $content
-            }
-            
-            '^image/|^audio/|^video/|^application/octet-stream$' {
-                # Binary types - decode if base64 encoded, otherwise wrap
-                $wrapper = [PowerXML.MimeContent]::new()
-                $wrapper.ContentType = $mimeType
-                $wrapper.Charset = $charset
-                $wrapper.ContentDisposition = $headers['Content-Disposition']
-                $wrapper.ContentDescription = $headers['Content-Description']
-                $wrapper.RawContent = $content
-                foreach ($key in $headers.Keys) {
-                    $wrapper.Headers[$key] = $headers[$key]
-                }
-                
-                # Try to decode as base64
-                try {
-                    $wrapper.BinaryContent = [Convert]::FromBase64String($content)
-                }
-                catch {
-                    # Not base64, store raw bytes
-                    $encoding = [System.Text.Encoding]::GetEncoding($charset)
-                    $wrapper.BinaryContent = $encoding.GetBytes($content)
-                }
-                
-                return $wrapper
+                return (Get-PXMimePartText -MimePart $MimePart)
             }
         }
         
-        # Unknown or unhandled type - wrap in MimeContent
+        # Binary and unknown types are wrapped; BinaryContent holds the decoded bytes
         $wrapper = [PowerXML.MimeContent]::new()
         $wrapper.ContentType = $mimeType
         $wrapper.Charset = $charset
@@ -334,15 +446,7 @@ function ConvertTo-PXNativeType {
         foreach ($key in $headers.Keys) {
             $wrapper.Headers[$key] = $headers[$key]
         }
-        
-        # Store as bytes using the specified charset
-        try {
-            $encoding = [System.Text.Encoding]::GetEncoding($charset)
-            $wrapper.BinaryContent = $encoding.GetBytes($content)
-        }
-        catch {
-            $wrapper.BinaryContent = [System.Text.Encoding]::UTF8.GetBytes($content)
-        }
+        $wrapper.BinaryContent = [byte[]](Get-PXMimeBinaryBytes -MimePart $MimePart -MimeType $mimeType)
         
         return $wrapper
     }

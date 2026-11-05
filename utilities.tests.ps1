@@ -195,7 +195,7 @@ Dotless i: ı.
 
         $textResult = ConvertTo-PXNativeType -MimePart $parts[2]
         $textResult | Should -BeOfType [string]
-        $textResult | Should -Be "Dotless i: ı."
+        $textResult | Should -Match '^Dotless i: ı\.\r?\n$'
     }
 
     It "supports pipeline input" {
@@ -244,7 +244,7 @@ Describe "ConvertTo-PXMimeMultipart" {
         $boundary = (($message -split "`n")[0].Trim()).Substring(2)
         $parts = @(Parse-PXMimeMultipart -MimeString $message -Boundary $boundary)
         $parts[0].Headers['Content-Type'] | Should -Be $Expected
-        $parts[0].Content | Should -Be $Content.Trim()
+        $parts[0].Content | Should -Be $Content
         if ($Expected -eq 'application/xml') {
             $native = ConvertTo-PXNativeType -MimePart $parts[0]
             $native | Should -BeOfType [System.Xml.XmlDocument]
@@ -435,7 +435,7 @@ Describe "MIME Torture Test - Nested Multipart Parsing" {
         # The attachment is base64 encoded gzip
         $deepestParts[1].Headers['Content-Transfer-Encoding'] | Should -Be 'base64'
         $deepestParts[1].Headers['Content-Disposition'] | Should -BeLike '*filename=foo.gz*'
-        $deepestParts[1].Content | Should -BeLike 'H4sIAOHBmD8AA4vML1XPyVHISy1LLVJIy8xLUchNVeQCAHbe764WAAAA'
+        $deepestParts[1].Content.TrimEnd() | Should -BeLike 'H4sIAOHBmD8AA4vML1XPyVHISy1LLVJIy8xLUchNVeQCAHbe764WAAAA'
     }
 
     It "parses multipart/alternative with text and HTML" {
@@ -629,4 +629,101 @@ Content-Type: application/xml
         $contentTypes[0] | Should -BeLike 'text/plain*'
         ($contentTypes | Where-Object { $_ -eq 'message/rfc822' }).Count | Should -Be 10
     }
+}
+
+Describe "MIME payload fidelity" {
+	BeforeAll {
+		function script:New-Message {
+			param([string]$Headers, [string]$Body, [string]$NewLine = "`n")
+			$lines = @("--b", $Headers, "", $Body, "--b--") -join $NewLine
+			return $lines
+		}
+	}
+
+	It "Should preserve leading and trailing whitespace through a round trip" {
+		$message = ConvertTo-PXMimeMultipart -Parts @(@{ Port = "source"; Content = "  padded text  "; ContentType = "text/plain" })
+		$boundary = (($message -split "`n")[0]).Substring(2)
+		$parts = @(Parse-PXMimeMultipart -MimeString $message -Boundary $boundary)
+		$parts[0].Content | Should -Be "  padded text  "
+	}
+
+	It "Should preserve payload line breaks: <Label>" -ForEach @(
+		@{ Label = "LF"; NewLine = "`n" }
+		@{ Label = "CRLF"; NewLine = "`r`n" }
+	) {
+		$body = "line1$NewLine  line2$NewLine"
+		$message = New-Message -Headers "Content-Type: text/plain" -Body $body -NewLine $NewLine
+		$parts = @(Parse-PXMimeMultipart -MimeString $message -Boundary "b")
+		$parts[0].Content | Should -Be $body.Substring(0, $body.Length) -Because "only the delimiter's own line break is removed"
+	}
+
+	It "Should return an empty payload for an empty body" {
+		$message = "--b`nContent-Type: text/plain`n`n--b--`n"
+		$parts = @(Parse-PXMimeMultipart -MimeString $message -Boundary "b")
+		$parts[0].Content | Should -Be ""
+	}
+
+	It "Should preserve Unicode text" {
+		$message = ConvertTo-PXMimeMultipart -Parts @(@{ Port = "x"; Content = "caf$([char]0xE9) 😸"; ContentType = "text/plain" })
+		$boundary = (($message -split "`n")[0]).Substring(2)
+		$parts = @(Parse-PXMimeMultipart -MimeString $message -Boundary $boundary)
+		(ConvertTo-PXNativeType -MimePart $parts[0]) | Should -Be "caf$([char]0xE9) 😸"
+	}
+
+	It "Should decode base64 XML before parsing" {
+		$message = New-Message -Headers "Content-Type: application/xml`nContent-Transfer-Encoding: base64" -Body "PHJvb3QvPg=="
+		$parts = @(Parse-PXMimeMultipart -MimeString $message -Boundary "b")
+		$native = ConvertTo-PXNativeType -MimePart $parts[0] -WarningAction Stop
+		$native | Should -BeOfType [System.Xml.XmlDocument]
+		$native.DocumentElement.LocalName | Should -Be "root"
+	}
+
+	It "Should decode base64 XML that declares a non-UTF-8 encoding" {
+		$xml = "<?xml version=`"1.0`" encoding=`"ISO-8859-1`"?><r>$([char]0xE9)</r>"
+		$b64 = [Convert]::ToBase64String([System.Text.Encoding]::GetEncoding("ISO-8859-1").GetBytes($xml))
+		$native = ConvertTo-PXNativeType -MimePart @{ Headers = @{ "Content-Type" = "application/xml"; "Content-Transfer-Encoding" = "base64" }; Content = $b64 }
+		$native.DocumentElement.InnerText | Should -Be ([string][char]0xE9)
+	}
+
+	It "Should decode base64 JSON before parsing" {
+		$b64 = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes('{"a":1}'))
+		$native = ConvertTo-PXNativeType -MimePart @{ Headers = @{ "Content-Type" = "application/json"; "Content-Transfer-Encoding" = "base64" }; Content = $b64 }
+		$native.a | Should -Be 1
+	}
+
+	It "Should decode base64 binary payloads" {
+		$native = ConvertTo-PXNativeType -MimePart @{ Headers = @{ "Content-Type" = "application/octet-stream"; "Content-Transfer-Encoding" = "base64" }; Content = "AAEC/w==" }
+		[Convert]::ToBase64String($native.BinaryContent) | Should -Be "AAEC/w=="
+		$native.BinaryContent.Length | Should -Be 4
+	}
+
+	It "Should keep unlabeled non-base64 octet-stream text as text bytes" {
+		$native = ConvertTo-PXNativeType -MimePart @{ Headers = @{ "Content-Type" = "application/octet-stream" }; Content = "hello world!" }
+		[System.Text.Encoding]::UTF8.GetString($native.BinaryContent) | Should -Be "hello world!"
+	}
+
+	It "Should decode quoted-printable text with the declared charset" {
+		$native = ConvertTo-PXNativeType -MimePart @{ Headers = @{ "Content-Type" = "text/plain; charset=ISO-8859-1"; "Content-Transfer-Encoding" = "quoted-printable" }; Content = "caf=E9 long=`nline" }
+		$native | Should -Be "caf$([char]0xE9) longline"
+	}
+
+	It "Should throw for an unsupported transfer encoding" {
+		{ ConvertTo-PXNativeType -MimePart @{ Headers = @{ "Content-Type" = "text/plain"; "Content-Transfer-Encoding" = "uuencode" }; Content = "x" } } |
+			Should -Throw "*Unsupported Content-Transfer-Encoding*"
+	}
+
+	It "Should throw for malformed base64" {
+		{ ConvertTo-PXNativeType -MimePart @{ Headers = @{ "Content-Type" = "text/plain"; "Content-Transfer-Encoding" = "base64" }; Content = "not base64!" } } |
+			Should -Throw "*Malformed base64*"
+	}
+
+	It "Should throw for malformed quoted-printable" {
+		{ ConvertTo-PXNativeType -MimePart @{ Headers = @{ "Content-Type" = "text/plain"; "Content-Transfer-Encoding" = "quoted-printable" }; Content = "bad =ZZ" } } |
+			Should -Throw "*Malformed quoted-printable*"
+	}
+
+	It "Should throw for an unsupported charset" {
+		{ ConvertTo-PXNativeType -MimePart @{ Headers = @{ "Content-Type" = "text/plain; charset=nope-9"; "Content-Transfer-Encoding" = "quoted-printable" }; Content = "abc" } } |
+			Should -Throw "*Unsupported charset*"
+	}
 }

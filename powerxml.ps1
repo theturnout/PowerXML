@@ -637,12 +637,12 @@ function Transform-PXXml {
             $isMime = $false
             $boundary = $null
             if ($candidate -and (Test-Path -LiteralPath $candidate -PathType Leaf)) {
-                $firstLine = (Get-Content -Path $candidate -TotalCount 1 -ErrorAction SilentlyContinue)
+                $firstLine = (Get-Content -Path $candidate -TotalCount 1 -Encoding UTF8 -ErrorAction SilentlyContinue)
                 if ($firstLine -and $firstLine.Trim().StartsWith("--")) {
                     # Strip exactly the leading "--" delimiter; the boundary itself
                     # may legitimately begin with dashes
                     $boundary = $firstLine.Trim().Substring(2)
-                    $mimeString = Get-Content -Path $candidate -Raw
+                    $mimeString = Get-Content -Path $candidate -Raw -Encoding UTF8
                     # Confirm it is really a multipart message via the end marker
                     $isMime = $mimeString.Contains("--$boundary--")
                 }
@@ -652,9 +652,17 @@ function Transform-PXXml {
                     $partPort = if ($mimePart.Headers["X-Port"]) { $mimePart.Headers["X-Port"] } else { $key }
                     $contentType = $mimePart.Headers["Content-Type"]
                     $mediaType = if ($contentType) { ($contentType -split ';', 2)[0].Trim() } else { '' }
-                    $extension = if ($mediaType -in @('application/xml', 'text/xml') -or $mediaType -like '*+xml') { '.xml' } else { '.txt' }
+                    $isXmlPart = $mediaType -in @('application/xml', 'text/xml') -or $mediaType -like '*+xml'
+                    $extension = if ($isXmlPart) { '.xml' } else { '.txt' }
                     $partFile = [System.IO.Path]::ChangeExtension((New-TemporaryFile).FullName, $extension)
-                    Set-Content -Path $partFile -Value $mimePart.Content -Encoding UTF8
+                    if ($isXmlPart) {
+                        # Decoded bytes keep the document's declared encoding intact
+                        [System.IO.File]::WriteAllBytes($partFile, [byte[]](Get-PXMimePartBytes -MimePart $mimePart))
+                    }
+                    else {
+                        $partText = Get-PXMimePartText -MimePart $mimePart
+                        [System.IO.File]::WriteAllText($partFile, $partText, (New-Object System.Text.UTF8Encoding($false)))
+                    }
                     if ($expandedInPort.ContainsKey($partPort)) {
                         $existing = $expandedInPort[$partPort]
                         $expandedInPort[$partPort] = if ($existing -is [array]) { $existing + $partFile } else { @($existing, $partFile) }

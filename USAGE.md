@@ -314,6 +314,8 @@ Transform-PXXml
 
 Use `ConvertTo-PXMimeMultipart` to build such files yourself from parts with `Port`, `Content`, and `ContentType` properties. This works identically on both XProc processors (PowerXML handles the multipart format itself rather than relying on engine-specific options).
 
+**Payload fidelity** — `Parse-PXMimeMultipart` keeps each payload exactly as written: leading and trailing whitespace and CRLF/LF line breaks are preserved, and only the line break that belongs to the boundary delimiter is removed. A blank line before a delimiter is therefore part of the payload. `ConvertTo-PXNativeType` and multipart `-InPort` input decode `Content-Transfer-Encoding` (`7bit`, `8bit`, `binary`, `base64`, `quoted-printable`) before parsing XML or JSON, and honor the `charset` parameter for text. Unsupported encodings, malformed base64 or quoted-printable data, and unknown charsets throw instead of returning corrupted data. Binary media types (`image/*`, `audio/*`, `video/*`, `application/octet-stream`) with no declared encoding still accept base64 text for backward compatibility. Multipart files are read as UTF-8.
+
 ## Composition Registry
 
 Register a named composition once per session and select it as the default; `Transform-PXXml` then uses it whenever no `-PackageResolution` is given, resolving it a single time and caching the resolved paths (so the PolyglotPM engine does not run on every call):
