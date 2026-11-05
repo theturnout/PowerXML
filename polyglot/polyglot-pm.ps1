@@ -570,6 +570,7 @@ function Get-PackageFromPurl {
       if ($currentPaths) {
         $paths += $currentPaths
       }
+      $paths = @($paths | Select-Object -Unique)
     }
     Write-Verbose "Maven dependencies downloaded to: $LocalRepository"
   }
