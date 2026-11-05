@@ -255,8 +255,19 @@ function Copy-SoftwareComposition {
     }
 
     $Purl = ConvertFrom-PkgUri($purlString)
+	$isPhoenixml = $Purl.Type -eq "nuget" -and $Purl.Name -like "PhoenixmlDb.*"
+	if ($isPhoenixml) {
+		$null = Test-PXPhoenixmlPrerequisites
+	}
     # Download the package
     $downloadResult = Get-PackageFromPurl -Purl $Purl -LocalRepository $LocalRepository
+	if ($isPhoenixml) {
+		$markerPath = Join-Path -Path $LocalRepository -ChildPath "$($Purl.Name)-$($Purl.Version).deps.json"
+		if (-not (Test-Path -LiteralPath $markerPath -PathType Leaf) -or
+			-not (Get-PXNuGetMarkerDependencies -MarkerPath $markerPath -LocalRepository $LocalRepository).Complete) {
+			throw "Phoenixml dependency resolution did not complete for '$($Purl.Name) $($Purl.Version)'. Check the AnyPackage.NuGet warning and NuGet connectivity, then retry."
+		}
+	}
 
     # Extract SBOM-level metadata for post-processing
     $zipRoot = ($currentComposition.properties.property | Where-Object { $_.name -eq "rootZip" }).InnerText

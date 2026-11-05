@@ -15,6 +15,7 @@ PowerXML provides a unified interface for executing XML transformations from Pow
 - MSXML 6.0 COM (Windows only, XSLT 1.0)
 - AltovaXML Community COM (Windows only, XSLT 2.0, Schema-aware)
 - [xsltproc](https://man.freebsd.org/cgi/man.cgi?query=xsltproc&sektion=1&manpath=FreeBSD+5.2.1-RELEASE+and+Ports) (libxslt, XSLT 1.0)
+- [PhoenixmlDb.Xslt](https://phoenixml.dev/) (PowerShell Core on .NET 8+, XSLT 3.0/4.0)
 
 ## Features
 
@@ -32,6 +33,10 @@ PowerXML provides a unified interface for executing XML transformations from Pow
 
 - Windows PowerShell or [PowerShell Core 7.5+](https://learn.microsoft.com/en-us/powershell/scripting/install/installing-powershell?view=powershell-7.5) 
 - [Java JDK 17](https://learn.microsoft.com/en-us/java/openjdk/download)+ (for XProc processors)
+
+Phoenixml additionally requires PowerShell 7.4+ on .NET 8+ and the
+`AnyPackage.NuGet` resolver; it does not support Windows PowerShell 5.1.
+See [Phoenixml setup and runtime support](USAGE.md#phoenixml-setup-and-runtime-support).
 
 ## Installation
 

@@ -346,6 +346,44 @@ function Invoke-XsltprocXslt {
     }
 }
 
+function Get-PXCompatibleLibraryDirectory {
+	[CmdletBinding()]
+	param(
+		[Parameter(Mandatory = $true)]
+		[string]$PackageDirectory,
+		[version]$RuntimeVersion = [System.Environment]::Version
+	)
+
+	$libDir = Join-Path -Path $PackageDirectory -ChildPath "lib"
+	if (-not (Test-Path -LiteralPath $libDir -PathType Container)) {
+		return
+	}
+	$candidates = foreach ($directory in (Get-ChildItem -LiteralPath $libDir -Directory -ErrorAction Stop)) {
+		$rank = 0
+		$version = $null
+		if ($directory.Name -match "^net(\d+\.\d+)$") {
+			$version = [version]$Matches[1]
+			if ($version.Major -ge 5 -and $version -le $RuntimeVersion) { $rank = 3 }
+		}
+		elseif ($directory.Name -match "^netcoreapp(\d+\.\d+)$") {
+			$version = [version]$Matches[1]
+			if ($version -le $RuntimeVersion) { $rank = 2 }
+		}
+		elseif ($directory.Name -match "^netstandard(\d+\.\d+)$") {
+			$version = [version]$Matches[1]
+			if ($version -le [version]"2.1") { $rank = 1 }
+		}
+		if ($rank -gt 0) {
+			[PSCustomObject]@{ Path = $directory.FullName; Rank = $rank; Version = $version }
+		}
+	}
+	$selected = $candidates | Sort-Object -Property Rank, Version -Descending | Select-Object -First 1
+	if (-not $selected) {
+		throw "No compatible library framework in '$libDir' for .NET $RuntimeVersion. Restore packages for the PowerShell runtime in use."
+	}
+	return $selected.Path
+}
+
 <#
 .SYNOPSIS
 Transforms XML using PhoenixmlDb.Xslt (.NET, XSLT 3.0/4.0).
@@ -359,10 +397,9 @@ Optional path to write the output. If not specified, returns output as string.
 Optional hashtable of XSLT parameters.
 .PARAMETER AssemblyPaths
 Directories containing extracted NuGet packages (from package resolution).
-The function searches each for lib/{tfm}/*.dll and loads them.
+The function searches each for a compatible lib/{tfm}/*.dll and loads them.
 .NOTES
-Requires PhoenixmlDb.Xslt and its dependencies (PhoenixmlDb.Core, PhoenixmlDb.XQuery)
-to be available as extracted NuGet packages in AssemblyPaths.
+Requires PowerShell on .NET 8+ and a complete PhoenixmlDb dependency closure.
 #>
 function Invoke-PhoenixmlXslt {
     [CmdletBinding()]
@@ -379,19 +416,15 @@ function Invoke-PhoenixmlXslt {
     if ($AssemblyPaths) {
         foreach ($pkgDir in $AssemblyPaths) {
             if (-not (Test-Path $pkgDir -PathType Container)) { continue }
-            # Find the best matching lib/{tfm}/ directory
-            $libDir = Join-Path $pkgDir 'lib'
-            if (-not (Test-Path $libDir -PathType Container)) { continue }
-            $tfmDirs = Get-ChildItem -Path $libDir -Directory | Sort-Object Name -Descending
-            if ($tfmDirs.Count -eq 0) { continue }
-            $selectedTfm = $tfmDirs[0].FullName
-            $dlls = Get-ChildItem -Path $selectedTfm -Filter '*.dll'
+			$selectedTfm = Get-PXCompatibleLibraryDirectory -PackageDirectory $pkgDir
+			if (-not $selectedTfm) { continue }
+			$dlls = Get-ChildItem -LiteralPath $selectedTfm -Filter "*.dll" -ErrorAction Stop
             foreach ($dll in $dlls) {
                 try {
-                    Add-Type -Path $dll.FullName -ErrorAction SilentlyContinue
+                    Add-Type -Path $dll.FullName -ErrorAction Stop
                 }
                 catch {
-                    Write-Verbose "Skipped loading $($dll.Name): $($_.Exception.Message)"
+					throw "Cannot load Phoenixml dependency '$($dll.FullName)': $($_.Exception.Message). Use compatible packages and retry in a fresh PowerShell process."
                 }
             }
         }

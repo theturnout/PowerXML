@@ -120,6 +120,20 @@ jobs:
               throw "Script analysis reported $($errors.Count) errors."
           }
 
+      - name: Install pinned Phoenixml dependency resolver
+        if: matrix.suite == 'Integration' && matrix.host.shell == 'pwsh'
+        run: |
+          $resolverParams = @{
+              Name = "AnyPackage.NuGet"
+              RequiredVersion = "0.1.0"
+              Scope = "CurrentUser"
+              Repository = "PSGallery"
+              Force = $true
+              ErrorAction = "Stop"
+          }
+          Install-Module @resolverParams
+          Import-Module -Name AnyPackage.NuGet -RequiredVersion "0.1.0" -ErrorAction Stop
+
       - name: Run tests
         env:
           TEST_SUITE: ${{ matrix.suite }}

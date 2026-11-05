@@ -521,7 +521,7 @@ Describe 'Transform-PXXml XSLT Processing' {
             # Placed outside TestDrive because the loaded DLL is locked by the
             # runtime and Pester's cleanup would fail trying to delete it.
             $script:MockPkgDir = Join-Path ([System.IO.Path]::GetTempPath()) 'pxml-mock-phoenixml'
-            $mockLibDir = Join-Path $script:MockPkgDir 'lib' 'net9.0'
+            $mockLibDir = Join-Path $script:MockPkgDir 'lib' 'net8.0'
             New-Item -ItemType Directory -Path $mockLibDir -Force | Out-Null
 
             $mockDllPath = Join-Path $mockLibDir 'PhoenixmlDb.Xslt.dll'

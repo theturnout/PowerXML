@@ -269,6 +269,58 @@ Transform-PXXml
 
 When a purl resolves to a directory, a file selector is required; ambiguous `filename` matches throw. Single-file artifacts are used directly. Purls that fail to resolve throw a clear error naming the purl and the expected selectors.
 
+## Phoenixml Setup and Runtime Support
+
+The bundled `phoenixml` composition pins PhoenixmlDb.Core 2.5.0 and
+PhoenixmlDb.XQuery/Xslt 2.9.0. Their assemblies target .NET 8 and .NET 10.
+PowerXML selects the newest library target compatible with the hosting runtime,
+not the alphabetically last directory.
+
+| Engine | PowerShell / runtime |
+|---|---|
+| Phoenixml | PowerShell 7.4+ on .NET 8+; Windows, Linux, and macOS |
+| .NET XslCompiledTransform | Windows PowerShell 5.1 or PowerShell Core |
+| MSXML / Altova COM | Windows, with the respective COM engine installed |
+| xsltproc | Windows PowerShell or PowerShell Core, with `xsltproc` on PATH |
+
+Install the resolver explicitly before using Phoenixml:
+
+```powershell
+$resolverParams = @{
+	Name = "AnyPackage.NuGet"
+	RequiredVersion = "0.1.0"
+	Scope = "CurrentUser"
+	Repository = "PSGallery"
+	ErrorAction = "Stop"
+}
+Install-Module @resolverParams
+
+$transformParams = @{
+	Processing = "xslt"
+	Processor = "phoenixml"
+	Pipeline = "./test_data/hello.xsl"
+	InPort = "./test_data/order.xml"
+	Options = @{ greeting = "Hello"; name = "Phoenixml" }
+}
+Transform-PXXml @transformParams
+```
+
+The resolver downloads the transitive dependency closure from NuGet. The first
+run requires network access; later runs reuse the installed packages while their
+dependency markers match the target framework. Changing
+`POWERXML_NUGET_FRAMEWORK` invalidates the markers. For Phoenixml, this override
+must name a .NET 8+ target no newer than the host runtime; normally leave it unset.
+The resolver remains required on cached runs so incomplete caches cannot silently
+fall back to the three root packages.
+
+Unsupported runtimes and missing resolvers fail before package downloads.
+Incomplete dependency resolution and assembly-loading failures also stop the
+transformation with actionable errors. Restart PowerShell after changing engine
+package versions: loaded assemblies cannot be replaced in the same process.
+CI provisions the resolver and runs fresh-process transformations with the real
+pinned engine on its PowerShell Core hosts, checking returned results, parameters,
+file output, and cache reuse. Mock-engine unit tests are not the compatibility gate.
+
 ## XSLT Output Serialization
 
 The `dotnet` processor serializes according to the stylesheet's `xsl:output` (method, indent, omit-xml-declaration, encoding). Output is not indented unless the stylesheet asks for it. Files written through `-OutPort` use the stylesheet's encoding (BOM-free UTF-8 by default). Returned strings are UTF-16 in memory, so an XML declaration in a returned string reports `utf-16` even when the stylesheet requests another encoding.

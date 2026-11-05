@@ -241,3 +241,64 @@ Describe 'Get-PXNuGetTargetFramework' {
         Get-PXNuGetTargetFramework | Should -Match '^net\d+\.0$'
     }
 }
+
+Describe "NuGet marker framework invalidation" {
+	BeforeEach {
+		$script:OriginalFramework = $env:POWERXML_NUGET_FRAMEWORK
+		$script:Repo = Join-Path -Path $TestDrive -ChildPath "framework-$(New-Guid)"
+		$directoryParams = @{
+			Path = $script:Repo
+			ItemType = "Directory"
+			ErrorAction = "Stop"
+		}
+		$null = New-Item @directoryParams
+		Mock Test-PXNuGetProvider -ModuleName polyglot { return $true }
+		Mock Install-PXNuGetPackage -ModuleName polyglot {
+			New-FakeGlobalPackage -PackagesDir $env:NUGET_PACKAGES -Id "RootLib" -Version "1.0.0"
+			New-FakeGlobalPackage -PackagesDir $env:NUGET_PACKAGES -Id "J2N" -Version "2.0.0"
+		}
+	}
+
+	AfterEach {
+		$env:POWERXML_NUGET_FRAMEWORK = $script:OriginalFramework
+	}
+
+	It "Resolves again when the target framework changes" {
+		$arguments = @{
+			Name = "RootLib"
+			Version = "1.0.0"
+			LocalRepository = $script:Repo
+		}
+		$env:POWERXML_NUGET_FRAMEWORK = "net8.0"
+		$null = Resolve-NuGetDependencies @arguments
+		$env:POWERXML_NUGET_FRAMEWORK = "net10.0"
+		$paths = @(Resolve-NuGetDependencies @arguments)
+
+		$paths.Count | Should -Be 1
+		Should -Invoke Install-PXNuGetPackage -ModuleName polyglot -Times 2 -Exactly
+		$markerPath = Join-Path -Path $script:Repo -ChildPath "RootLib-1.0.0.deps.json"
+		$marker = Get-Content -LiteralPath $markerPath -Raw | ConvertFrom-Json
+		$marker.framework | Should -Be "net10.0"
+	}
+
+	It "Rejects legacy markers without a framework" {
+		$markerPath = Join-Path -Path $script:Repo -ChildPath "old.deps.json"
+		Set-Content -LiteralPath $markerPath -Value '{"dependencies":[]}'
+		$result = Get-PXNuGetMarkerDependencies -MarkerPath $markerPath -LocalRepository $script:Repo
+		$result.Complete | Should -BeFalse
+	}
+
+	It "Warns and re-resolves a malformed marker" {
+		$markerPath = Join-Path -Path $script:Repo -ChildPath "broken.deps.json"
+		Set-Content -LiteralPath $markerPath -Value "{"
+		$arguments = @{
+			MarkerPath = $markerPath
+			LocalRepository = $script:Repo
+			WarningVariable = "warnings"
+			WarningAction = "SilentlyContinue"
+		}
+		$result = Get-PXNuGetMarkerDependencies @arguments
+		$result.Complete | Should -BeFalse
+		$warnings | Should -Match "Cannot read NuGet dependency marker"
+	}
+}
