@@ -90,6 +90,30 @@ function Get-ArchiveRoot {
         $archive.Dispose()
     }
 }
+
+# Publishes a fully staged directory as the canonical target. The move is the
+# only step that makes the target visible; if a concurrent installer won the
+# race, its complete directory is kept and ours is discarded.
+function Publish-StagedPackage {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)]
+        [string] $Source,
+        [Parameter(Mandatory = $true)]
+        [string] $Target
+    )
+    try {
+        Move-Item -LiteralPath $Source -Destination $Target -ErrorAction Stop
+    }
+    catch {
+        if (Test-Path -LiteralPath $Target -PathType Container) {
+            Write-Verbose "Package already published at $Target by another installer."
+            return
+        }
+        throw
+    }
+}
+
 function Install-Package {
     [CmdletBinding()]
     param(
@@ -145,24 +169,27 @@ function Install-Package {
                 $archivePath = $temporaryZip
             }
 
-            if ($archiveRoot) {
-                $stagingDir = Join-Path $LocalRepository "install-$(New-Guid)"
-                $null = New-Item -ItemType Directory -Path $stagingDir -ErrorAction Stop
-                try {
-                    Expand-Archive -Path $archivePath -DestinationPath $stagingDir -Force -ErrorAction Stop
-                    $extractedDir = Join-Path $stagingDir $archiveRoot
-                    Move-Item -LiteralPath $extractedDir -Destination $targetDir -ErrorAction Stop
+            # Always extract into a private staging directory and publish the
+            # canonical directory only after extraction succeeded, so an
+            # interrupted or failed install never leaves a partial package.
+            $stagingDir = Join-Path $LocalRepository "install-$(New-Guid)"
+            $null = New-Item -ItemType Directory -Path $stagingDir -ErrorAction Stop
+            try {
+                if ($archiveRoot) {
+                    $stagingDestination = $stagingDir
+                    Expand-Archive -Path $archivePath -DestinationPath $stagingDestination -Force -ErrorAction Stop
+                    $publishSource = Join-Path $stagingDir $archiveRoot
                 }
-                finally {
-                    Remove-Item -LiteralPath $stagingDir -Recurse -Force
+                else {
+                    # No wrapper directory: the contents belong directly in the canonical directory
+                    $publishSource = Join-Path $stagingDir "contents"
+                    Expand-Archive -Path $archivePath -DestinationPath $publishSource -Force -ErrorAction Stop
+                    Write-Host "Archive has no wrapper directory; extracted contents into '$canonicalName'."
                 }
+                Publish-StagedPackage -Source $publishSource -Target $targetDir
             }
-            else {
-                # No wrapper directory in the archive: extract its contents directly
-                # into the canonical directory instead of spraying them into the
-                # repository root
-                Expand-Archive -Path $archivePath -DestinationPath $targetDir -Force
-                Write-Host "Archive has no wrapper directory; extracted contents into '$canonicalName'."
+            finally {
+                Remove-Item -LiteralPath $stagingDir -Recurse -Force -ErrorAction SilentlyContinue
             }
         }
         finally {
@@ -173,14 +200,18 @@ function Install-Package {
 
     }
     else {
-        # Non-zip: ensure target directory exists and move the file into it
-        if (-not (Test-Path $targetDir)) {
-            New-Item -ItemType Directory -Path $targetDir -Force | Out-Null
+        # Non-zip: stage a copy of the file, publish the directory, then remove the original
+        $stagingDir = Join-Path $LocalRepository "install-$(New-Guid)"
+        $stagedContents = Join-Path $stagingDir "contents"
+        $null = New-Item -ItemType Directory -Path $stagedContents -Force -ErrorAction Stop
+        try {
+            Copy-Item -LiteralPath $DownloadedPath -Destination (Join-Path $stagedContents (Split-Path $DownloadedPath -Leaf)) -ErrorAction Stop
+            Publish-StagedPackage -Source $stagedContents -Target $targetDir
         }
-        $destFile = Join-Path $targetDir (Split-Path $DownloadedPath -Leaf)
-        if ($DownloadedPath -ne $destFile) {
-            Move-Item -Path $DownloadedPath -Destination $destFile -Force
+        finally {
+            Remove-Item -LiteralPath $stagingDir -Recurse -Force -ErrorAction SilentlyContinue
         }
+        Remove-Item -LiteralPath $DownloadedPath -Force -ErrorAction SilentlyContinue
     }
 
     return $targetDir
