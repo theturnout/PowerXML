@@ -512,6 +512,10 @@ Describe 'Transform-PXXml XSLT Processing' {
     }
 
     Context "PhoenixmlDb.Xslt processor (XSLT 3.0/4.0)" {
+        BeforeEach {
+            Mock Test-PXPhoenixmlPrerequisites -ModuleName powerxml { return $true }
+        }
+
         BeforeAll {
             if ($PSVersionTable.PSEdition -ne 'Core') { return }
 
@@ -520,7 +524,7 @@ Describe 'Transform-PXXml XSLT Processing' {
             # exercised end-to-end (TFM resolution, Add-Type -Path, type check).
             # Placed outside TestDrive because the loaded DLL is locked by the
             # runtime and Pester's cleanup would fail trying to delete it.
-            $script:MockPkgDir = Join-Path ([System.IO.Path]::GetTempPath()) 'pxml-mock-phoenixml'
+			$script:MockPkgDir = Join-Path ([System.IO.Path]::GetTempPath()) "pxml-mock-phoenixml-$PID"
             $mockLibDir = Join-Path $script:MockPkgDir 'lib' 'net8.0'
             New-Item -ItemType Directory -Path $mockLibDir -Force | Out-Null
 
@@ -661,6 +665,7 @@ namespace PhoenixmlDb.Xslt {
                 $global:CapturedCompositionParams = @{
                     SbomPath          = $SbomPath
                     TargetComposition = $TargetComposition
+                    RequireNuGetDependencies = [bool]$RequireNuGetDependencies
                 }
                 return @($script:MockPkgDir)
             }
@@ -679,6 +684,7 @@ namespace PhoenixmlDb.Xslt {
             $global:CapturedCompositionParams.TargetComposition | Should -Be "phoenixml"
             $global:CapturedCompositionParams.SbomPath | Should -BeLike "*sbom.xml"
             $global:CapturedCompositionParams.SbomPath | Should -Exist
+            $global:CapturedCompositionParams.RequireNuGetDependencies | Should -BeTrue
             $result | Should -BeLike "*<message>Default SBOM</message>*"
         }
     }

@@ -69,9 +69,10 @@ Describe "Test harness configuration and cleanup" {
 		$script:HarnessParams.Suite = "Integration"
 		& $script:Harness @script:HarnessParams | Out-Null
 		$names = @($script:HarnessState.CapturedConfig.Run.Path.Value | ForEach-Object { Split-Path -Path $_ -Leaf })
-		$names | Should -HaveCount 2
+		$names | Should -HaveCount 3
 		$names | Should -Contain "powerxml.tests.ps1"
 		$names | Should -Contain "polyglot.integration.tests.ps1"
+		$names | Should -Contain "phoenixml.integration.tests.ps1"
 	}
 
 	It "includes both suites by default and scopes coverage to module scripts" {

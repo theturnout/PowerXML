@@ -17,14 +17,7 @@ Describe "Phoenixml prerequisites" {
 			Set-ItResult -Skipped -Because "Windows PowerShell only"
 			return
 		}
-		Mock Get-PackageFromPurl -ModuleName polyglot { throw "Must not download" }
-		$arguments = @{
-			SbomPath = "$PSScriptRoot\sbom.xml"
-			TargetComposition = "phoenixml"
-			LocalRepository = $TestDrive
-		}
-		{ Copy-SoftwareComposition @arguments } | Should -Throw "*Phoenixml requires PowerShell 7.4*"
-		Should -Invoke Get-PackageFromPurl -ModuleName polyglot -Times 0
+		{ Test-PXPhoenixmlPrerequisites } | Should -Throw "*Phoenixml requires PowerShell 7.4*"
 	}
 
 	It "Reports how to install the missing resolver before downloading" {
@@ -33,14 +26,7 @@ Describe "Phoenixml prerequisites" {
 			return
 		}
 		Mock Test-PXNuGetProvider -ModuleName polyglot { return $false }
-		Mock Get-PackageFromPurl -ModuleName polyglot { throw "Must not download" }
-		$arguments = @{
-			SbomPath = "$PSScriptRoot\sbom.xml"
-			TargetComposition = "phoenixml"
-			LocalRepository = $TestDrive
-		}
-		{ Copy-SoftwareComposition @arguments } | Should -Throw "*Install-Module -Name AnyPackage.NuGet*"
-		Should -Invoke Get-PackageFromPurl -ModuleName polyglot -Times 0
+		{ Test-PXPhoenixmlPrerequisites } | Should -Throw "*Install-Module -Name AnyPackage.NuGet*"
 	}
 
 	It "Rejects an incompatible framework override" {
@@ -52,19 +38,60 @@ Describe "Phoenixml prerequisites" {
 		{ Test-PXPhoenixmlPrerequisites } | Should -Throw "*Remove POWERXML_NUGET_FRAMEWORK*"
 	}
 
-	It "Rejects an incomplete dependency resolution instead of running the engine" {
+	It "Rejects an incomplete dependency resolution when the engine requires it" {
 		if ($PSVersionTable.PSEdition -ne "Core") {
 			Set-ItResult -Skipped -Because "PowerShell Core only"
 			return
 		}
-		Mock Test-PXNuGetProvider -ModuleName polyglot { return $true }
-		Mock Get-PackageFromPurl -ModuleName polyglot { return @() }
+		Mock Resolve-NuGetDependencies -ModuleName polyglot { return @() }
+		$Purl = ConvertFrom-PkgUri "pkg:nuget/PhoenixmlDb.Xslt@2.9.0"
+		$arguments = @{
+			Purl = $Purl
+			LocalRepository = $TestDrive
+			RequireNuGetDependencies = $true
+		}
+		{ Get-PackageFromPurl @arguments } | Should -Throw "*NuGet dependency resolution did not complete*"
+	}
+}
+
+Describe "Phoenixml processor invocation" {
+	It "Checks prerequisites before resolving the engine composition" {
+		Mock Test-PXPhoenixmlPrerequisites -ModuleName powerxml {
+			throw "Resolver prerequisite missing"
+		}
+		Mock Copy-SoftwareComposition -ModuleName powerxml {
+			throw "Composition must not be resolved"
+		}
+		$arguments = @{
+			Processing = "xslt"
+			Processor = "phoenixml"
+			Pipeline = "$PSScriptRoot\test_data\identity.xsl"
+			InPort = "$PSScriptRoot\test_data\order.xml"
+		}
+
+		{ Transform-PXXml @arguments } | Should -Throw "*Resolver prerequisite missing*"
+		Should -Invoke Copy-SoftwareComposition -ModuleName powerxml -Times 0
+	}
+}
+
+Describe "Phoenixml requirement scope" {
+	It "Does not require Phoenixml prerequisites for other compositions containing Phoenixml packages" {
+		Mock Test-PXPhoenixmlPrerequisites -ModuleName polyglot {
+			throw "Phoenixml prerequisite check must be processor-scoped"
+		}
+		Mock Get-PackageFromPurl -ModuleName polyglot {
+			return @("fixture-package")
+		}
 		$arguments = @{
 			SbomPath = "$PSScriptRoot\sbom.xml"
-			TargetComposition = "phoenixml"
+			TargetComposition = "oscal"
 			LocalRepository = $TestDrive
 		}
-		{ Copy-SoftwareComposition @arguments } | Should -Throw "*Phoenixml dependency resolution did not complete*"
+
+		$paths = @(Copy-SoftwareComposition @arguments)
+
+		$paths | Should -Not -BeNullOrEmpty
+		Should -Invoke Test-PXPhoenixmlPrerequisites -ModuleName polyglot -Times 0
 	}
 }
 

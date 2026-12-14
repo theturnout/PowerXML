@@ -141,6 +141,8 @@ function Merge-AdditionalPackages {
   One or more Package URL strings to merge into the SBOM. Matching components
   (same type/namespace/name) have their version replaced and hashes removed.
   Non-matching purls are added as new components.
+.PARAMETER RequireNuGetDependencies
+  Fails if any NuGet component does not have a complete, validated dependency closure.
 .OUTPUTS
   A list of objects containing the PURL and local path of each downloaded package.
 #>
@@ -152,7 +154,8 @@ function Copy-SoftwareComposition {
     [string] $LocalRepository = (Get-LocalRepositoryPath),
     [switch] $GetLatest,
     [string[]] $AdditionalPackages,
-    [switch] $ValidateSbom
+    [switch] $ValidateSbom,
+	[switch] $RequireNuGetDependencies
   )
 
   # Load existing SBOM or create an interstitial one from AdditionalPackages
@@ -255,19 +258,15 @@ function Copy-SoftwareComposition {
     }
 
     $Purl = ConvertFrom-PkgUri($purlString)
-	$isPhoenixml = $Purl.Type -eq "nuget" -and $Purl.Name -like "PhoenixmlDb.*"
-	if ($isPhoenixml) {
-		$null = Test-PXPhoenixmlPrerequisites
-	}
     # Download the package
-    $downloadResult = Get-PackageFromPurl -Purl $Purl -LocalRepository $LocalRepository
-	if ($isPhoenixml) {
-		$markerPath = Join-Path -Path $LocalRepository -ChildPath "$($Purl.Name)-$($Purl.Version).deps.json"
-		if (-not (Test-Path -LiteralPath $markerPath -PathType Leaf) -or
-			-not (Get-PXNuGetMarkerDependencies -MarkerPath $markerPath -LocalRepository $LocalRepository).Complete) {
-			throw "Phoenixml dependency resolution did not complete for '$($Purl.Name) $($Purl.Version)'. Check the AnyPackage.NuGet warning and NuGet connectivity, then retry."
-		}
+	$downloadParams = @{
+		Purl = $Purl
+		LocalRepository = $LocalRepository
 	}
+	if ($RequireNuGetDependencies) {
+		$downloadParams.RequireNuGetDependencies = $true
+	}
+	$downloadResult = Get-PackageFromPurl @downloadParams
 
     # Extract SBOM-level metadata for post-processing
     $zipRoot = ($currentComposition.properties.property | Where-Object { $_.name -eq "rootZip" }).InnerText
@@ -540,6 +539,8 @@ function Test-Composition {
 Downloads a package and its dependencies based on the provided Package URL (PURL)
 .PARAMETER Purl
 The Package URL object representing the package to download.
+.PARAMETER RequireNuGetDependencies
+Fails if the NuGet dependency closure is incomplete; defaults to the optional fallback.
 .RETURNS
 A object with the Purl and local path of the downloaded package.
   #>
@@ -547,7 +548,8 @@ function Get-PackageFromPurl {
   param(
     [Parameter(Mandatory = $true)]
     $Purl,
-    [string] $LocalRepository = (Get-LocalRepositoryPath)
+    [string] $LocalRepository = (Get-LocalRepositoryPath),
+	[switch] $RequireNuGetDependencies
   )
 
   $paths = @()
@@ -658,6 +660,16 @@ function Get-PackageFromPurl {
     # mirroring the Maven POM walk in the maven branch above
     $dependencyPaths = Resolve-NuGetDependencies -Name $name -Version $version `
       -LocalRepository $LocalRepository
+	if ($RequireNuGetDependencies) {
+		$markerPath = Join-Path -Path $LocalRepository -ChildPath "$name-$version.deps.json"
+		$marker = if (Test-Path -LiteralPath $markerPath -PathType Leaf) {
+			Get-PXNuGetMarkerDependencies -MarkerPath $markerPath -LocalRepository $LocalRepository
+		}
+		else { @{ Complete = $false } }
+		if (-not $marker.Complete) {
+			throw "NuGet dependency resolution did not complete for '$name $version'. Check the AnyPackage.NuGet warning and NuGet connectivity, then retry."
+		}
+	}
     if ($dependencyPaths) {
       $paths += $dependencyPaths
     }

@@ -475,22 +475,27 @@ function Get-PXNamespace {
 <#
 .SYNOPSIS
 Transforms inputs using XML technologies
+.PARAMETER InputObject
+An XML object passed through the PowerShell pipeline. Each pipeline record is a separate transformation invocation.
 .PARAMETER Processing
 The kind of processing to run. Default xproc.
 .PARAMETER Processor
-The specific processor to use.
+The engine to use. XProc supports xmlcalabash and morganaxproc; XSLT supports dotnet, msxml, altova, xsltproc, and phoenixml, subject to each engine's runtime requirements.
 .PARAMETER PackageResolution
-A hashtable that groups polyglot package manager settings for XProc processing:
+Package resolution settings for XProc, and for Phoenixml XSLT:
   SbomPath            - Path to a CycloneDX SBOM XML file. Defaults to the bundled sbom.xml.
-  TargetComposition   - The composition in the SBOM to resolve. Defaults to the first composition.
+  TargetComposition   - The composition in the SBOM to resolve. An explicit package-resolution hashtable defaults to the first composition; otherwise the selected session composition is used before the bundled first composition.
   GetLatest           - When $true, resolves the latest version for supported package types
                         (codeberg, github) via their release API, replacing the SBOM-pinned version.
-  AdditionalPackages  - A single purl string or array of purls to merge into the SBOM.
-                        Matching components (same type/namespace/name) have their version replaced
-                        and hashes removed. Non-matching purls are added as new components.
-                        When no sbomPath is available, an interstitial SBOM is created from these.
+  AdditionalPackages  - A PURL string or array of PURLs to merge into the selected SBOM.
+                        Matching components have their version replaced and hashes removed;
+                        non-matching PURLs are added as new components.
   ValidateSbom        - When $true, runs XSD schema validation against the CycloneDX bom-1.5.xsd
                         schema when loading the SBOM. Throws on validation errors.
+.PARAMETER Pipeline
+An XProc pipeline or XSLT stylesheet, supplied as a file path, XML content string, or XML object. Mutually exclusive with Step.
+.PARAMETER Step
+An XProc step QName or unprefixed step name to run directly. Mutually exclusive with Pipeline and unsupported for XSLT.
 .PARAMETER InPort
 A hashtable of ports bound to inputs, e.g. @{input1='file1.xml', input2='file2.xml}. A single value (a path, XML string or object, or an array of documents for sequences) binds to the pipeline's primary input port.
 .PARAMETER OutPort
@@ -506,7 +511,7 @@ Merges the STDOUT and STDERR of the processor into a single stream. Default is t
 .PARAMETER Namespace
 A hashtable of namespace prefixes and URIs to use when processing the pipeline, e.g. @{ pre = "http://example.com/pre" }. Merged with the session-scoped registry (see Register-PXNamespace); explicit entries here take precedence.
 .PARAMETER Configuration
-Either a path to a processor configuration file, or a hashtable of configuration settings (1-1 with the engine's XML/JSON shape). Hashtables are merged over MorganaXProc's auto-detected defaults; when omitted, the defaults are injected automatically.
+XProc only. A path to an existing processor configuration, or a hashtable of settings. When omitted, PowerXML supplies Morgana defaults and XML Calabash uses its own defaults. With -ClassPath, no configuration is generated.
 .PARAMETER MultiplexOutput
 XProc only. When set, all outputs (STDOUT documents plus any bound output ports) are additionally written to this file as a multipart/mixed message with an X-Port header per part, suitable for feeding back as input. STDOUT documents are labeled with the conventional "result" port.
 .PARAMETER ClassPath
@@ -515,6 +520,8 @@ XProc only. A ready-made Java classpath used verbatim (order preserved), bypassi
 Literal string, boolean, or numeric XProc option values, or existing XSLT parameter bindings. Strings are never inferred to be XPath expressions.
 .PARAMETER OptionExpressions
 XProc only. A hashtable of explicit XPath expressions evaluated without a context item using the effective namespace bindings. Ordinary -Options values are literal strings, booleans, or numbers; an option cannot appear in both dictionaries.
+.PARAMETER CollectOutput
+For XProc, reads documents written to bound output-port files and includes them with the standard output documents in the returned result. Does not remove or change the output files.
 #>
 function Transform-PXXml {
     [CmdletBinding(DefaultParameterSetName = "Pipeline")]
@@ -946,6 +953,7 @@ function Transform-PXXml {
             }
             else { $null }
             $validateSbom = if ($PackageResolution) { [bool]$PackageResolution.ValidateSbom } else { $false }
+			$null = Test-PXPhoenixmlPrerequisites
 
             $compositionParams = @{
                 LocalRepository = $localRepository
@@ -957,6 +965,7 @@ function Transform-PXXml {
                 $targetComposition = "phoenixml"
             }
             $compositionParams.TargetComposition = $targetComposition
+			$compositionParams.RequireNuGetDependencies = $true
             if ($getLatest) {
                 $compositionParams.GetLatest = $true
             }

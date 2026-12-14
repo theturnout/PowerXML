@@ -58,8 +58,8 @@ LTS JDKs are preinstalled, and `java` is on `PATH`.
 Outbound HTTPS is open, and the 14 GB disk holds the XProc compositions.
 `xsltproc` is not on the Windows image. The Linux and macOS unit job installs
 it. MSXML is available on the Windows images. AltovaXML is not preinstalled.
-Phoenixml runs on the Core hosts once `AnyPackage.NuGet` is installed. The CI
-unit job does that.
+Phoenixml runs on the Core hosts once `AnyPackage.NuGet` is installed. CI
+provisions that resolver for the PowerShell Core integration jobs.
 
 ### Runners that do not have a JDK
 
