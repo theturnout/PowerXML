@@ -181,11 +181,22 @@ function Invoke-AltovaXslt {
     )
     function Install-AltovaXml {
         $downloadUrl = "http://cdn.sw.altova.com/v2013r2/en/AltovaXMLCmu2013.exe"
+		$tempInstaller = $null
         try {
-            $tempInstaller = [System.IO.Path]::GetTempFileName() + ".exe"
-            Invoke-WebRequest -Uri $downloadUrl -OutFile $tempInstaller -UseBasicParsing
-            Start-Process -FilePath $tempInstaller -Wait
-            Remove-Item $tempInstaller -Force
+			$tempInstaller = New-PXTemporaryFile -Extension ".exe"
+			$downloadParams = @{
+				Uri = $downloadUrl
+				OutFile = $tempInstaller
+				UseBasicParsing = $true
+				ErrorAction = "Stop"
+			}
+			Invoke-WebRequest @downloadParams
+			$startParams = @{
+				FilePath = $tempInstaller
+				Wait = $true
+				ErrorAction = "Stop"
+			}
+			Start-Process @startParams
             # check if COM object is now available                
             $altova = New-Object -ComObject AltovaXML.Application
             if (-not $altova) {
@@ -198,6 +209,9 @@ function Invoke-AltovaXslt {
         catch {
             throw "Failed to install or create AltovaXML COM object: $_"
         }
+		finally {
+			if ($tempInstaller) { Remove-PXTemporaryFiles -Paths @($tempInstaller) }
+		}
     } 
     if (-not $IsWindows -and $PSVersionTable.PSEdition -eq 'Core') {
         throw "AltovaXML processor is only available on Windows."

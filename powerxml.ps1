@@ -20,6 +20,9 @@ The file extension to use for the temporary file if the input is XML content. De
 The target encoding to use when writing the XML content to a temporary file. Default is "UTF8". Supported encodings include "UTF8", "UTF16", "UTF16LE", "UTF16BE", "ISO-8859-1", and "US-ASCII".
 .NOTES
 Any XML input will be rewritten to a temporary file with the given extension and encoding, and the path to that file will be returned. Non-XML input (e.g. a file path or URI) is returned as-is. A path-like string that matches no existing file throws: passing it through unchanged would make the processor treat the path text as document content, surfacing later as a confusing XML parse error.
+Standalone callers own returned generated paths and must remove them after use.
+Transform-PXXml supplies an ownership list and removes generated files per record,
+including on failure. Existing paths and package-cache artifacts are never owned.
 #>
 function Resolve-PXXmlInput {
     [CmdletBinding()]
@@ -27,8 +30,13 @@ function Resolve-PXXmlInput {
         [Parameter(Mandatory = $true)]
         $InputObject,
         [string]$Extension = "xml",        
-        [string]$TargetEncoding = "UTF8"
+        [string]$TargetEncoding = "UTF8",
+		[System.Collections.Generic.List[string]]$TemporaryFiles
     )
+	$ownsFiles = $null -eq $TemporaryFiles
+	if ($ownsFiles) { $TemporaryFiles = [System.Collections.Generic.List[string]]::new() }
+	$completed = $false
+	try {
     $xmlTypes = @(
         'System.Xml.XmlDocument',
         'System.Xml.Linq.XDocument',
@@ -41,10 +49,15 @@ function Resolve-PXXmlInput {
         if ($InputObject -is [array]) {
             $resolvedArray = @()
             foreach ($item in $InputObject) {
-                $resolvedArray += Resolve-PXXmlInput -InputObject $item `
-                    -Extension $Extension `
-                    -TargetEncoding $TargetEncoding
+				$resolveParams = @{
+					InputObject = $item
+					Extension = $Extension
+					TargetEncoding = $TargetEncoding
+					TemporaryFiles = $TemporaryFiles
+				}
+				$resolvedArray += Resolve-PXXmlInput @resolveParams
             }
+			$completed = $true
             return $resolvedArray
         }
         if ($xmlTypes -contains $InputObject.GetType().FullName) {
@@ -68,7 +81,7 @@ function Resolve-PXXmlInput {
         }
     }
     if ($isXml) {
-        $tempFile = [System.IO.Path]::ChangeExtension((New-TemporaryFile).FullName, ".$Extension")
+		$tempFile = New-PXTemporaryFile -Extension ".$Extension" -TemporaryFiles $TemporaryFiles
         $encoding = $TargetEncoding.ToUpperInvariant()
         if ($InputObject -is [string]) {
             $xmlContent = $tryXml.OuterXml
@@ -98,6 +111,7 @@ function Resolve-PXXmlInput {
             }
             Set-Content @writeParams
         }
+		$completed = $true
         return $tempFile
     }
     else {
@@ -117,6 +131,12 @@ function Resolve-PXXmlInput {
         }
         return $InputObject
     }
+	}
+	finally {
+		if ($ownsFiles -and -not $completed) {
+			Remove-PXTemporaryFiles -Paths $TemporaryFiles.ToArray()
+		}
+	}
 }
 <#
 .SYNOPSIS
@@ -535,6 +555,8 @@ function Transform-PXXml {
     process {
     $InPort = $originalInPort
     $OutPort = $originalOutPort
+	$temporaryFiles = [System.Collections.Generic.List[string]]::new()
+	try {
 
     if ($PSCmdlet.ParameterSetName -eq "Step" -and $Processing -ne "xproc") {
         throw "-Step is only supported for XProc processing. Use -Pipeline to run XSLT stylesheets."
@@ -576,7 +598,12 @@ function Transform-PXXml {
 
     $pipelinePath = $null
     if ($PSCmdlet.ParameterSetName -eq "Pipeline") {
-        $pipelinePath = Resolve-PXXmlInput -InputObject $Pipeline -Extension "xpl"
+		$resolveParams = @{
+			InputObject = $Pipeline
+			Extension = $(if ($Processing -eq "xslt") { "xsl" } else { "xpl" })
+			TemporaryFiles = $temporaryFiles
+		}
+		$pipelinePath = Resolve-PXXmlInput @resolveParams
     }
 
     # Resolve the step QName for direct step execution; unprefixed names get "p:"
@@ -654,7 +681,7 @@ function Transform-PXXml {
                     $mediaType = if ($contentType) { ($contentType -split ';', 2)[0].Trim() } else { '' }
                     $isXmlPart = $mediaType -in @('application/xml', 'text/xml') -or $mediaType -like '*+xml'
                     $extension = if ($isXmlPart) { '.xml' } else { '.txt' }
-                    $partFile = [System.IO.Path]::ChangeExtension((New-TemporaryFile).FullName, $extension)
+					$partFile = New-PXTemporaryFile -Extension $extension -TemporaryFiles $temporaryFiles
                     if ($isXmlPart) {
                         # Decoded bytes keep the document's declared encoding intact
                         [System.IO.File]::WriteAllBytes($partFile, [byte[]](Get-PXMimePartBytes -MimePart $mimePart))
@@ -684,7 +711,12 @@ function Transform-PXXml {
         $inPortProcessed = @{}
         foreach ($key in $InPort.Keys) {
             $val = $InPort[$key]
-            $inPortProcessed[$key] = Resolve-PXXmlInput -InputObject $val -Extension "xml"
+			$resolveParams = @{
+				InputObject = $val
+				Extension = "xml"
+				TemporaryFiles = $temporaryFiles
+			}
+			$inPortProcessed[$key] = Resolve-PXXmlInput @resolveParams
         }
     }
     if ($Processing -eq "xproc") {
@@ -776,10 +808,10 @@ function Transform-PXXml {
                     OutPort = $OutPort
                     Options = $Options
                     OptionExpressions = $OptionExpressions
+					TemporaryFiles = $temporaryFiles
                 }
                 $morganaPipelinePath = New-PXStepShell @shellParams
             }
-            try {
                 $result = Invoke-MorganaXProc `
                     -Paths $Paths `
                     -ClassPath $ClassPath `
@@ -796,12 +828,6 @@ function Transform-PXXml {
                     -Namespace $effectiveNamespace `
                     -Configuration $Configuration `
                     -CollectOutput:($CollectOutput -and -not $MultiplexOutput)
-            }
-            finally {
-                if ($stepQName -and $morganaPipelinePath -and (Test-Path $morganaPipelinePath -PathType Leaf)) {
-                    Remove-Item -Path $morganaPipelinePath -Force -ErrorAction SilentlyContinue
-                }
-            }
         }
         else {
             throw "Unsupported processor $Processor for processing type $Processing"
@@ -843,12 +869,17 @@ function Transform-PXXml {
         # - outPort with 'result' key is the output file (optional)
         # - options are XSLT parameters
         
-        $stylesheetPath = Resolve-PXXmlInput -InputObject $Pipeline -Extension "xsl"
+        $stylesheetPath = $pipelinePath
         
         # Get input XML from inPort 'source' key, or use first value
         $inputXmlPath = $null
         if ($null -ne $InputObject -and -not ($inPortProcessed -and $inPortProcessed.Count -gt 0)) {
-            $inPortProcessed = @{ source = Resolve-PXXmlInput -InputObject $InputObject -Extension "xml" }
+			$resolveParams = @{
+				InputObject = $InputObject
+				Extension = "xml"
+				TemporaryFiles = $temporaryFiles
+			}
+            $inPortProcessed = @{ source = Resolve-PXXmlInput @resolveParams }
         }
         if ($inPortProcessed -and $inPortProcessed.Count -gt 0) {
             if ($inPortProcessed.ContainsKey('source')) {
@@ -952,9 +983,9 @@ function Transform-PXXml {
     else {
         throw "Unsupported processing type '$Processing'. Supported types: xproc, xslt"
     }
-    # Clean up temp file if created
-    #  if ($null -ne $tempPipelineFile -and (Test-Path $tempPipelineFile)) {
-    #      Remove-Item -Path $tempPipelineFile -Force -ErrorAction SilentlyContinue
-    #  }
+	}
+	finally {
+		Remove-PXTemporaryFiles -Paths $temporaryFiles.ToArray()
+	}
     }
 }

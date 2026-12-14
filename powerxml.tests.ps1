@@ -533,10 +533,16 @@ Describe 'XML Calabash configuration' {
         $global:CalabashTestPath = Join-Path $TestDrive 'xmlcalabash'
         New-Item -ItemType Directory -Path $global:CalabashTestPath -Force | Out-Null
         $global:CalabashArgs = @()
+		$global:CalabashConfigXml = $null
         Mock Copy-SoftwareComposition -ModuleName powerxml { @($global:CalabashTestPath) }
         Mock Get-PXClassPath -ModuleName powerxml { '' }
         Mock java -ModuleName powerxml {
             $global:CalabashArgs = @($args)
+			$configArgument = $global:CalabashArgs | Where-Object { $_ -like "--configuration:*" }
+			if ($configArgument) {
+				$configFile = $configArgument.Substring("--configuration:".Length).Trim('"')
+				$global:CalabashConfigXml = [xml](Get-Content -LiteralPath $configFile -Raw)
+			}
             $global:LASTEXITCODE = 0
             '<result/>'
         }
@@ -549,7 +555,7 @@ Describe 'XML Calabash configuration' {
                 Remove-Item -LiteralPath $path -ErrorAction SilentlyContinue
             }
         }
-        Remove-Variable CalabashTestPath, CalabashArgs -Scope Global
+        Remove-Variable CalabashTestPath, CalabashArgs, CalabashConfigXml -Scope Global
     }
 
     It 'Preserves a caller-supplied classpath unchanged' {
@@ -604,7 +610,7 @@ Describe 'XML Calabash configuration' {
         $configArgs = @($global:CalabashArgs | Where-Object { $_ -like '--configuration:*' })
         $configArgs.Count | Should -Be 1
         $configPath = $configArgs[0].Substring('--configuration:'.Length).Trim('"')
-        [xml]$xml = Get-Content -LiteralPath $configPath -Raw
+        [xml]$xml = $global:CalabashConfigXml
         $xml.DocumentElement.LocalName | Should -Be 'xml-calabash'
         $xml.DocumentElement.NamespaceURI | Should -Be 'https://xmlcalabash.com/ns/configuration'
         $xml.DocumentElement.version | Should -Be '1.0'
@@ -625,7 +631,7 @@ Describe 'XML Calabash configuration' {
 
         $configArg = $global:CalabashArgs | Where-Object { $_ -like '--configuration:*' }
         $configPath = $configArg.Substring('--configuration:'.Length).Trim('"')
-        [xml]$xml = Get-Content -LiteralPath $configPath -Raw
+        [xml]$xml = $global:CalabashConfigXml
         $xml.DocumentElement.ChildNodes.Count | Should -Be 0
     }
 
@@ -634,7 +640,7 @@ Describe 'XML Calabash configuration' {
 
         $configArg = $global:CalabashArgs | Where-Object { $_ -like '--configuration:*' }
         $configPath = $configArg.Substring('--configuration:'.Length).Trim('"')
-        [xml]$xml = Get-Content -LiteralPath $configPath -Raw
+        [xml]$xml = $global:CalabashConfigXml
         $xml.DocumentElement.version | Should -Be '1.0'
         $xml.DocumentElement.mimetype.'content-type' | Should -Be 'text/plain'
         $xml.DocumentElement.mimetype.extensions | Should -Be 'ixml pdf inp'

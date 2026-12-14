@@ -269,6 +269,28 @@ Transform-PXXml
 
 When a purl resolves to a directory, a file selector is required; ambiguous `filename` matches throw. Single-file artifacts are used directly. Purls that fail to resolve throw a clear error naming the purl and the expected selectors.
 
+## Temporary File Ownership
+
+Each `Transform-PXXml` pipeline record owns its generated XML inputs,
+stylesheets, MIME part files, and Morgana step shell. Processor adapters own
+generated configurations and stdin files. These files are removed in `finally`
+blocks on success and failure, after output has been read. Repeated calls do not
+retain payloads, and creating an extension-specific file does not leave an empty
+`.tmp` companion behind.
+
+Existing input, stylesheet, catalog and configuration files remain caller-owned.
+Output files (including multiplex output) and installed package-cache files also
+remain in place. Cleanup targets only the exact paths created by the invocation;
+it never scans or sweeps the shared temporary directory. Cleanup failures are
+reported with the affected path.
+
+When called directly, `ConvertTo-PXXmlConfig` intentionally returns a temporary
+path whose lifetime belongs to the caller. Remove that path in your own `finally`
+block. The same ownership contract applies to internal path-returning helpers
+`Resolve-PXXmlInput` and `New-PXStepShell` when used outside a transformation.
+If input materialization fails partway through a standalone call, files created
+by that failed call are removed rather than transferred.
+
 ## Phoenixml Setup and Runtime Support
 
 The bundled `phoenixml` composition pins PhoenixmlDb.Core 2.5.0 and

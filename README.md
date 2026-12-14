@@ -37,6 +37,8 @@ PowerXML provides a unified interface for executing XML transformations from Pow
 Phoenixml additionally requires PowerShell 7.4+ on .NET 8+ and the
 `AnyPackage.NuGet` resolver; it does not support Windows PowerShell 5.1.
 See [Phoenixml setup and runtime support](USAGE.md#phoenixml-setup-and-runtime-support).
+Hosted PowerShell environments, and which processors run in each, are in
+[Runtime compatibility](COMPATIBILITY.md).
 
 ## Installation
 
