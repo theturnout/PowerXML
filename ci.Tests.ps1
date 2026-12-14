@@ -62,44 +62,89 @@ Describe "Required CI validation" -Skip:($PSVersionTable.PSEdition -eq "Desktop"
 Describe "Staged CI package smoke test" -Skip:($PSVersionTable.PSEdition -eq "Desktop") {
 	BeforeAll {
 		$workflow = Get-Content -LiteralPath "$PSScriptRoot\.github\workflows\ci.yml" -Raw
-		$script:PackageScripts = @{}
-		foreach ($step in @("Stage module", "Validate staged module in a fresh process")) {
-			$pattern = "(?ms)^      - name: $([regex]::Escape($step))\r?\n.*?^        run: \|\r?\n(?<Script>(?:^          [^\r\n]*(?:\r?\n|$))+)"
-			if ($workflow -notmatch $pattern) {
-				throw "Cannot locate the '$step' script in the CI workflow."
-			}
-			$script:PackageScripts[$step] = $Matches.Script
+		$step = "Validate staged module in a fresh process"
+		$pattern = "(?ms)^      - name: $([regex]::Escape($step))\r?\n.*?^        run: \|\r?\n(?<Script>(?:^          [^\r\n]*(?:\r?\n|$))+)"
+		if ($workflow -notmatch $pattern) {
+			throw "Cannot locate the '$step' script in the CI workflow."
 		}
+		$script:SmokeScript = $Matches.Script -replace "(?m)^ {10}", ""
+		$script:Workflow = $workflow
+		$script:StageScript = Join-Path -Path $PSScriptRoot -ChildPath ".github\scripts\New-ReleasePackage.ps1"
 		$script:PowerShellExecutable = (Get-Process -Id $PID).Path
 	}
 
-	It "Stages and transforms the package in separate fresh processes" {
+	It "Stages only allowlisted files and transforms them in a fresh process" {
 		$workspace = Join-Path -Path $TestDrive -ChildPath "package workspace"
 		New-Item -Path $workspace -ItemType Directory | Out-Null
-		$copyParams = @{
-			Path = @("$PSScriptRoot\*.ps1", "$PSScriptRoot\*.psd1", "$PSScriptRoot\*.psm1", "$PSScriptRoot\sbom.xml", "$PSScriptRoot\polyglot", "$PSScriptRoot\test_data")
-			Destination = $workspace
-			Recurse = $true
-			ErrorAction = "Stop"
+		$packagePath = Join-Path -Path $workspace -ChildPath "out"
+		$stageArguments = @(
+			"-NoProfile"
+			"-NonInteractive"
+			"-File"
+			$script:StageScript
+			"-SourceRoot"
+			$PSScriptRoot
+			"-DestinationPath"
+			$packagePath
+			"-ModuleVersion"
+			"9.8.7"
+		)
+		$sourceManifest = Import-PowerShellDataFile -Path "$PSScriptRoot\powerxml.psd1"
+		$stageOutput = & $script:PowerShellExecutable @stageArguments
+		$LASTEXITCODE | Should -Be 0 -Because ($stageOutput -join "`n")
+
+		$stagedManifest = Test-ModuleManifest -Path (Join-Path -Path $packagePath -ChildPath "powerxml.psd1")
+		$stagedManifest.Version.ToString() | Should -Be "9.8.7"
+		$sourceManifest.ModuleVersion | Should -Be (Import-PowerShellDataFile -Path "$PSScriptRoot\powerxml.psd1").ModuleVersion
+
+		foreach ($relativePath in @(
+			"LICENSE",
+			"README.md",
+			"USAGE.md",
+			"PROCESSORS.md",
+			"COMPATIBILITY.md",
+			"sbom.xml",
+			"polyglot\resources\cyclonedx\bom-1.5.xsd"
+		)) {
+			Test-Path -LiteralPath (Join-Path -Path $packagePath -ChildPath $relativePath) | Should -BeTrue
 		}
-		Copy-Item @copyParams
+		foreach ($excludedPath in @(
+			"ci.Tests.ps1",
+			"powerxml.tests.ps1",
+			"test-harness.ps1",
+			"test_data",
+			"polyglot\polyglot.tests.ps1",
+			"polyglot\test_data"
+		)) {
+			Test-Path -LiteralPath (Join-Path -Path $packagePath -ChildPath $excludedPath) | Should -BeFalse
+		}
+		$script:Workflow | Should -Match "\.github\\scripts\\New-ReleasePackage\.ps1"
+
 		Push-Location -LiteralPath $workspace
 		try {
-			foreach ($step in @("Stage module", "Validate staged module in a fresh process")) {
-				$scriptPath = Join-Path -Path $TestDrive -ChildPath "$step.ps1"
-				$contentParams = @{
-					LiteralPath = $scriptPath
-					Value = '$ErrorActionPreference = "Stop"' + "`n" + $script:PackageScripts[$step]
-					ErrorAction = "Stop"
-				}
-				Set-Content @contentParams
-				$output = & $script:PowerShellExecutable -NoProfile -NonInteractive -File $scriptPath
-				$LASTEXITCODE | Should -Be 0 -Because ($output -join "`n")
+			$scriptPath = Join-Path -Path $TestDrive -ChildPath "Validate-staged-module.ps1"
+			$contentParams = @{
+				LiteralPath = $scriptPath
+				Value = '$ErrorActionPreference = "Stop"' + "`n" + $script:SmokeScript
+				ErrorAction = "Stop"
 			}
-			Test-Path -LiteralPath (Join-Path -Path $workspace -ChildPath "out\powerxml.psd1") | Should -BeTrue
+			Set-Content @contentParams
+			$output = & $script:PowerShellExecutable -NoProfile -NonInteractive -File $scriptPath
+			$LASTEXITCODE | Should -Be 0 -Because ($output -join "`n")
 		}
 		finally {
 			Pop-Location
 		}
+	}
+}
+
+Describe "Release artifact handoff" {
+	It "publishes the same validated module artifact to Gallery and GitHub" {
+		$releaseWorkflow = Get-Content -LiteralPath "$PSScriptRoot\.github\workflows\release.yml" -Raw
+
+		$releaseWorkflow | Should -Match "(?ms)name: powerxml\r?\n\s+path: out"
+		$releaseWorkflow | Should -Match "target: gallery"
+		$releaseWorkflow | Should -Match "target: github"
+		[regex]::Matches($releaseWorkflow, "(?m)^\s+path: out\s*$").Count | Should -Be 3
 	}
 }

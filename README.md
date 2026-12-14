@@ -56,8 +56,17 @@ Import-Module ./powerxml.psd1 -Force
 XProc examples require Java 17 or newer on `PATH`. XSLT engine prerequisites
 are listed in [Runtime compatibility](COMPATIBILITY.md).
 
-PowerShell Gallery installation is planned for a future release; it is not the
-current installation path.
+### From PowerShell Gallery
+
+```powershell
+Install-Module -Name powerxml -Scope CurrentUser
+```
+
+The published package includes the module runtime, SBOM, CycloneDX schema,
+license, and user documentation. It excludes `test_data`, test scripts, and
+the test harness. Examples using `./test_data` below are runnable from a
+repository checkout; clone the repository or substitute your own pipeline,
+stylesheet, and input files when using the installed package.
 
 ## Quick Start
 

@@ -107,13 +107,13 @@
         PSData = @{
 
             # Tags applied to this module. These help with module discovery in online galleries.
-            # Tags = @('xml', 'xsl', 'xslt', 'xproc', 'sbom')
+            Tags = @('PowerShell', 'XML', 'XSLT', 'XProc', 'CycloneDX')
 
             # A URL to the license for this module.
-            # LicenseUri = ''
+            LicenseUri = 'https://github.com/theturnout/PowerXML/blob/develop/LICENSE'
 
             # A URL to the main website for this project.
-            # ProjectUri = ''
+            ProjectUri = 'https://github.com/theturnout/PowerXML'
 
             # A URL to an icon representing this module.
             # IconUri = ''
