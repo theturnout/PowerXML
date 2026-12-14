@@ -485,6 +485,50 @@ to inspect the detected Morgana connectors.
 
 When an XProc processor exits with a non-zero code (a failed or invalid pipeline, a missing step, or a connector error), `Transform-PXXml` throws with the engine's exit code and captured output instead of returning the error text as a result. Successful runs return the STDOUT documents as usual.
 
+## 1.0 Parameter and Return Contract
+
+The module manifest declares PowerShell 5.1 as the common engine floor and
+supports the Desktop and Core editions. PowerShell Core support starts at 7.5;
+Windows PowerShell 5.1 is also supported. The processor-specific OS, .NET,
+Java, and external-tool requirements are listed in
+[Runtime compatibility](COMPATIBILITY.md).
+
+| Processing | Supported processors | Supported invocation |
+|---|---|---|
+| XProc | `xmlcalabash`, `morganaxproc` | `-Pipeline` or `-Step`; XProc options, configuration, catalogs, classpaths, passthrough arguments, and output collection apply. |
+| XSLT | `dotnet`, `msxml`, `altova`, `xsltproc`, `phoenixml` | `-Pipeline` only; `-PackageResolution` is supported only with `phoenixml`. |
+
+XProc-only parameters passed to XSLT, or a processor paired with the wrong
+processing type, throw before dependency resolution or processor startup.
+`-OptionExpressions` is limited to the two XProc processors. `-Step` is
+XProc-only.
+
+`Transform-PXXml` writes results to the PowerShell success-output stream; it
+does not wrap them in a result object. Capture with `@(...)` when you need to
+preserve zero, one, or multiple output values:
+
+- XProc emits standard-output documents in order. XML recognized by the output
+  parser is a `System.Xml.XmlDocument`; unframed single output remains a string.
+  Engine framing can therefore affect the value type.
+- A sequence emits one success-output value per document. Use
+  `@($result).Count` to inspect its cardinality.
+- XProc `-OutPort` writes files without adding their contents to the success
+  stream. `-CollectOutput` appends parsed output-file documents after standard
+  output and leaves the files in place.
+- `-MultiplexOutput` writes standard-output and bound output-port documents to
+  a multipart file without suppressing standard output. When combined with
+  `-CollectOutput`, the output-port documents are also appended to the
+  success-output stream.
+- XSLT returns a string when no `-OutPort` is bound. With `-OutPort`, it writes
+  the result file and emits no success-output value.
+
+Some package-manager fallbacks are intentional: unsupported `GetLatest`
+lookups warn and keep the SBOM-pinned version, and optional NuGet closure
+resolution can warn and return the packages already listed in the SBOM.
+Phoenixml requires a complete NuGet closure and throws if it cannot be
+resolved. Invalid SBOMs, missing referenced components, unsupported PURL types,
+and local repository creation failures throw catchable errors.
+
 ## Using CycloneDX SBOMs
 
 PowerXML uses the CycloneDX Software Bill of Materials (SBOM) as a manifest format. PolyglotPM understands a small subset of CycloneDX structures, primarily components and compositions. Components are defined with Package URLs (PURLs) that specify where to retrieve them from various package ecosystems. Components can be grouped into named compositions and selected for XProc or Phoenixml processing through `-PackageResolution @{ TargetComposition = "name" }`.

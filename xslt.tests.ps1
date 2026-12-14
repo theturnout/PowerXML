@@ -1,6 +1,80 @@
 # Remove and re-import PowerXML module
 Remove-Module powerxml -ErrorAction SilentlyContinue
 Import-Module "$PSScriptRoot/powerxml.psm1" -Force
+
+Describe 'PowerXML module contract' {
+    It 'declares the supported PowerShell editions and minimum version' {
+        $manifest = Import-PowerShellDataFile -Path "$PSScriptRoot/powerxml.psd1"
+
+        $manifest.PowerShellVersion | Should -Be '5.1'
+        $manifest.CompatiblePSEditions | Should -Contain 'Desktop'
+        $manifest.CompatiblePSEditions | Should -Contain 'Core'
+    }
+
+    It 'exports only the functions listed in the manifest' {
+        $manifest = Import-PowerShellDataFile -Path "$PSScriptRoot/powerxml.psd1"
+        $actualExports = @(Get-Command -Module powerxml -CommandType Function | Select-Object -ExpandProperty Name)
+
+        $actualExports | Should -HaveCount $manifest.FunctionsToExport.Count
+        foreach ($functionName in $manifest.FunctionsToExport) {
+            $actualExports | Should -Contain $functionName
+        }
+        Get-Command Copy-SoftwareComposition -Module powerxml -ErrorAction SilentlyContinue | Should -BeNullOrEmpty
+    }
+}
+
+Describe 'Processor and parameter compatibility contract' {
+    It 'rejects processors paired with the wrong processing type before resolving dependencies' {
+        Mock Copy-SoftwareComposition -ModuleName powerxml {
+            throw 'Dependency resolution should not run.'
+        }
+
+        {
+            Transform-PXXml -Processing xproc -Processor dotnet -Pipeline "$PSScriptRoot/test_data/helloWorld.xpl"
+        } | Should -Throw "*not supported for XProc processing*"
+
+        Should -Invoke Copy-SoftwareComposition -ModuleName powerxml -Times 0
+    }
+
+    It 'rejects XProc processors for XSLT before resolving the stylesheet' {
+        {
+            Transform-PXXml -Processing xslt -Processor xmlcalabash -Pipeline "$PSScriptRoot/missing.xsl"
+        } | Should -Throw "*not supported for XSLT processing*"
+    }
+
+    It 'rejects XProc-only parameters for XSLT' -ForEach @(
+        @{ Name = 'Catalog'; Value = 'catalog.xml' }
+        @{ Name = 'Configuration'; Value = 'processor.xml' }
+        @{ Name = 'MergeOutput'; Value = $false }
+        @{ Name = 'Namespace'; Value = @{ p = 'urn:test' } }
+        @{ Name = 'Passthrough'; Value = @('--option') }
+        @{ Name = 'PassthroughJava'; Value = @('-Dtest=true') }
+        @{ Name = 'CollectOutput'; Value = $true }
+    ) {
+        $parameters = @{
+            Processing = 'xslt'
+            Processor = 'dotnet'
+            Pipeline = "$PSScriptRoot/test_data/identity.xsl"
+            InPort = "$PSScriptRoot/test_data/order.xml"
+        }
+        $parameters[$_.Name] = $_.Value
+
+        { Transform-PXXml @parameters } | Should -Throw "*-$($_.Name) is only supported for XProc processing*"
+    }
+
+    It 'rejects package resolution for non-Phoenixml XSLT' {
+        $parameters = @{
+            Processing = 'xslt'
+            Processor = 'dotnet'
+            Pipeline = "$PSScriptRoot/test_data/identity.xsl"
+            InPort = "$PSScriptRoot/test_data/order.xml"
+            PackageResolution = @{}
+        }
+
+        { Transform-PXXml @parameters } | Should -Throw "*-PackageResolution is only supported for XProc processing and the Phoenixml XSLT processor*"
+    }
+}
+
 Describe 'Transform-PXXml XSLT Processing' {
     BeforeAll {
         Import-Module "$PSScriptRoot/powerxml.psm1" -Force -DisableNameChecking
@@ -135,13 +209,14 @@ Describe 'Transform-PXXml XSLT Processing' {
             [xml]$xmlInput = "<?xml version='1.0'?><root><data>DefaultPort XSLT</data></root>"
             $xmlInput.Save($inputFile)
             
-            Transform-PXXml `
+            $result = Transform-PXXml `
                 -Processing "xslt" `
                 -Processor $_.Name `
                 -Pipeline "$PSScriptRoot/test_data/identity.xsl" `
                 -InPort $inputFile `
                 -OutPort $outputFile
             
+            $result | Should -BeNullOrEmpty
             Test-Path $outputFile | Should -Be $true
             $content = Get-Content $outputFile -Raw
             $content | Should -BeLike "*<data>DefaultPort XSLT</data>*"

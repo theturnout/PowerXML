@@ -11,7 +11,7 @@
     ModuleVersion     = '0.9.0'
 
     # Supported PSEditions
-    # CompatiblePSEditions = @()
+    CompatiblePSEditions = @('Desktop', 'Core')
 
     # ID used to uniquely identify this module
     GUID              = '2b2da450-7f65-4418-b7f9-e4908e21a397'
@@ -29,7 +29,7 @@
     Description       = 'Frontend to various XML processing tools, including XSLT processors and XProc engines. Provides a consistent interface for running transformations and pipelines, with support for parameter passing and input/output management.'
 
     # Minimum version of the PowerShell engine required by this module
-    # PowerShellVersion = ''
+    PowerShellVersion = '5.1'
 
     # Name of the PowerShell host required by this module
     # PowerShellHostName = ''
@@ -65,16 +65,32 @@
     # NestedModules = @()
 
     # Functions to export from this module, for best performance, do not use wildcards and do not delete the entry, use an empty array if there are no functions to export.
-    FunctionsToExport = '*'
+    FunctionsToExport = @(
+        'Transform-PXXml',
+        'Get-PXClassPath',
+        'Get-PXMultiXmlDocuments',
+        'Parse-PXMimeMultipart',
+        'ConvertTo-PXNativeType',
+        'ConvertTo-PXMimeMultipart',
+        'Register-PXNamespace',
+        'Unregister-PXNamespace',
+        'Get-PXNamespace',
+        'ConvertTo-PXXmlConfig',
+        'Get-PXMorganaAutoConfig',
+        'Register-PXComposition',
+        'Unregister-PXComposition',
+        'Get-PXComposition',
+        'Select-PXComposition'
+    )
 
     # Cmdlets to export from this module, for best performance, do not use wildcards and do not delete the entry, use an empty array if there are no cmdlets to export.
-    CmdletsToExport   = '*'
+    CmdletsToExport   = @()
 
     # Variables to export from this module
-    VariablesToExport = '*'
+    VariablesToExport = @()
 
     # Aliases to export from this module, for best performance, do not use wildcards and do not delete the entry, use an empty array if there are no aliases to export.
-    AliasesToExport   = '*'
+    AliasesToExport   = @()
 
     # DSC resources to export from this module
     # DscResourcesToExport = @()

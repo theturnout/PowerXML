@@ -163,8 +163,7 @@ function Copy-SoftwareComposition {
     $file = Resolve-Path $SbomPath
     [xml]$xmlContent = Get-Content -Path $file
     if (-not (Test-SBOM $xmlContent -ValidateSchema:$ValidateSbom)) {
-      Write-Host "Fatal: Invalid SBOM file $SbomPath" -ForegroundColor Red
-      exit 1
+      throw "Invalid SBOM file '$SbomPath'."
     }
   }
   elseif ($AdditionalPackages) {
@@ -217,8 +216,7 @@ function Copy-SoftwareComposition {
     $cur = $_.ref
     $currentComposition = $bom.components.component | Where-Object { $_."bom-ref" -eq $cur }
     if (!$currentComposition) {
-      Write-Host "Warning: Component with bom-ref $cur not found in SBOM components list" -ForegroundColor Yellow
-      continue
+      throw "Component with bom-ref '$cur' referenced by composition '$($composition."bom-ref")' was not found in SBOM '$SbomPath'."
     }
     # pull the distribution version preferentially over the pkg mgr version
     $distribution = $currentComposition.externalReferences.reference.url
@@ -675,7 +673,7 @@ function Get-PackageFromPurl {
     }
   }
   else {
-    Write-Host "$($Purl.Type) not supported yet" -ForegroundColor Yellow				
+    throw "Package URL type '$($Purl.Type)' is not supported."
   }
   return $paths
 }
@@ -690,8 +688,7 @@ function Get-LocalRepositoryPath {
       Write-Verbose "Created local repository at '$path'."
     }
     catch {
-      Write-Error "Failed to create local repository at '$path': $($_.Exception.Message)"
-      return $path
+      throw "Failed to create local repository at '$path': $($_.Exception.Message)"
     }
   }
   # Resolve PSDrive paths (e.g. TestDrive:\) to real filesystem paths

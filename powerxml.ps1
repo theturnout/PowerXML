@@ -482,7 +482,8 @@ The kind of processing to run. Default xproc.
 .PARAMETER Processor
 The engine to use. XProc supports xmlcalabash and morganaxproc; XSLT supports dotnet, msxml, altova, xsltproc, and phoenixml, subject to each engine's runtime requirements.
 .PARAMETER PackageResolution
-Package resolution settings for XProc, and for Phoenixml XSLT:
+Package resolution settings for XProc and the Phoenixml XSLT processor. Other
+XSLT processors do not use package resolution:
   SbomPath            - Path to a CycloneDX SBOM XML file. Defaults to the bundled sbom.xml.
   TargetComposition   - The composition in the SBOM to resolve. An explicit package-resolution hashtable defaults to the first composition; otherwise the selected session composition is used before the bundled first composition.
   GetLatest           - When $true, resolves the latest version for supported package types
@@ -501,15 +502,15 @@ A hashtable of ports bound to inputs, e.g. @{input1='file1.xml', input2='file2.x
 .PARAMETER OutPort
 A hashtable of ports bound to outputs, e.g. @{result='output.xml'}. A single value (a path) binds to the pipeline's primary output port.
 .PARAMETER Catalog
-The path to an XML catalog file to use for resolving XML resources.
+XProc only. The path to an XML catalog file to use for resolving XML resources.
 .PARAMETER Passthrough
-An array of parameters passed directly to the processor.
+XProc only. An array of parameters passed directly to the processor.
 .PARAMETER PassthroughJava
-An array of parameters passed directly to the Java JVM.
+XProc only. An array of parameters passed directly to the Java JVM.
 .PARAMETER MergeOutput
-Merges the STDOUT and STDERR of the processor into a single stream. Default is true.
+XProc only. Merges the STDOUT and STDERR of the processor into a single stream. Default is true.
 .PARAMETER Namespace
-A hashtable of namespace prefixes and URIs to use when processing the pipeline, e.g. @{ pre = "http://example.com/pre" }. Merged with the session-scoped registry (see Register-PXNamespace); explicit entries here take precedence.
+XProc only. A hashtable of namespace prefixes and URIs to use when processing the pipeline, e.g. @{ pre = "http://example.com/pre" }. Merged with the session-scoped registry (see Register-PXNamespace); explicit entries here take precedence.
 .PARAMETER Configuration
 XProc only. A path to an existing processor configuration, or a hashtable of settings. When omitted, PowerXML supplies Morgana defaults and XML Calabash uses its own defaults. With -ClassPath, no configuration is generated.
 .PARAMETER MultiplexOutput
@@ -522,6 +523,12 @@ Literal string, boolean, or numeric XProc option values, or existing XSLT parame
 XProc only. A hashtable of explicit XPath expressions evaluated without a context item using the effective namespace bindings. Ordinary -Options values are literal strings, booleans, or numbers; an option cannot appear in both dictionaries.
 .PARAMETER CollectOutput
 For XProc, reads documents written to bound output-port files and includes them with the standard output documents in the returned result. Does not remove or change the output files.
+.OUTPUTS
+XProc emits strings or XmlDocuments from standard output, one value per
+document; CollectOutput appends documents from bound output files. MultiplexOutput
+writes a MIME file without suppressing standard output. XSLT emits a string
+unless OutPort writes the result to a file, in which case it emits no value.
+Use an array subexpression to preserve zero, one, or multiple output values.
 #>
 function Transform-PXXml {
     [CmdletBinding(DefaultParameterSetName = "Pipeline")]
@@ -565,9 +572,29 @@ function Transform-PXXml {
 	$temporaryFiles = [System.Collections.Generic.List[string]]::new()
 	try {
 
+	if ($Processing -eq "xproc" -and $Processor -notin @("xmlcalabash", "morganaxproc")) {
+	    throw "Processor '$Processor' is not supported for XProc processing. Supported processors: xmlcalabash, morganaxproc."
+	}
+	if ($Processing -eq "xslt" -and $Processor -notin @("dotnet", "msxml", "altova", "xsltproc", "phoenixml")) {
+	    throw "Processor '$Processor' is not supported for XSLT processing. Supported processors: dotnet, msxml, altova, xsltproc, phoenixml."
+	}
     if ($PSCmdlet.ParameterSetName -eq "Step" -and $Processing -ne "xproc") {
         throw "-Step is only supported for XProc processing. Use -Pipeline to run XSLT stylesheets."
     }
+	if ($Processing -eq "xslt") {
+	    $xprocOnlyParameters = @("Catalog", "Configuration", "MergeOutput", "Namespace", "Passthrough", "PassthroughJava")
+	    foreach ($parameterName in $xprocOnlyParameters) {
+	        if ($PSBoundParameters.ContainsKey($parameterName)) {
+	            throw "-$parameterName is only supported for XProc processing."
+	        }
+	    }
+	    if ($CollectOutput) {
+	        throw "-CollectOutput is only supported for XProc processing."
+	    }
+	    if ($PSBoundParameters.ContainsKey("PackageResolution") -and $Processor -ne "phoenixml") {
+	        throw "-PackageResolution is only supported for XProc processing and the Phoenixml XSLT processor."
+	    }
+	}
     if ($MultiplexOutput -and $Processing -ne "xproc") {
         throw "-MultiplexOutput is only supported for XProc processing."
     }
