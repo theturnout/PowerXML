@@ -1,8 +1,8 @@
 # PowerXML Usage Guide
 
-## Transform-PXXml Usage Examples
+## Invoke-PXXml Usage Examples
 
-`Transform-PXXml` runs XProc pipelines and XSLT stylesheets through the public
+`Invoke-PXXml` runs XProc pipelines and XSLT stylesheets through the public
 PowerXML API. These examples assume the current directory is the repository
 root. Import the manifest once before running them:
 
@@ -24,7 +24,7 @@ $transformParams = @{
 	Processor = "xmlcalabash"
 	Pipeline = $rawXml
 }
-Transform-PXXml @transformParams
+Invoke-PXXml @transformParams
 ```
 
 ---
@@ -37,7 +37,7 @@ $transformParams = @{
 	Processor = "morganaxproc"
 	Pipeline = $xmlObj
 }
-Transform-PXXml @transformParams
+Invoke-PXXml @transformParams
 ```
 
 ### Pass Options to Pipeline
@@ -48,7 +48,7 @@ $transformParams = @{
 	Pipeline = ".\test_data\optionalHelloWorld.xpl"
 	Options = @{ name = "John" }
 }
-Transform-PXXml @transformParams
+Invoke-PXXml @transformParams
 ```
 
 `Options` supplies literal strings, booleans, and numbers consistently on XML Calabash and Morgana. Do not add XPath quotes around a string. Strings such as `"5 + 3"` and `"?5 + 3"` stay strings.
@@ -61,7 +61,7 @@ $transformParams = @{
 	Pipeline = ".\test_data\optionalHelloWorld.xpl"
 	OptionExpressions = @{ name = "concat('Jo', 'hn')" }
 }
-Transform-PXXml @transformParams
+Invoke-PXXml @transformParams
 ```
 
 You can mix `Options` and `OptionExpressions` for different options. Duplicate expanded names are rejected. Expressions use the effective namespace bindings and have no context item. Use expressions for sequences, maps, or an empty sequence; these values are not accepted as literal PowerShell objects. Expressions are XProc-only, including direct step mode; existing XSLT parameter behavior is unchanged.
@@ -77,7 +77,7 @@ $transformParams = @{
 	Pipeline = "./test_data/xmlhelloWorld.xpl"
 	OutPort = @{ result = $outputPath }
 }
-Transform-PXXml @transformParams
+Invoke-PXXml @transformParams
 ```
 
 For XProc, `-CollectOutput` also reads documents written to bound `-OutPort`
@@ -93,7 +93,7 @@ $transformParams = @{
 	OutPort = @{ result = $outputPath }
 	CollectOutput = $true
 }
-$results = @(Transform-PXXml @transformParams)
+$results = @(Invoke-PXXml @transformParams)
 ```
 
 ---
@@ -112,7 +112,7 @@ $transformParams = @{
 	InPort = @{ source = $inputPath }
 	OutPort = @{ result = $outputPath }
 }
-Transform-PXXml @transformParams
+Invoke-PXXml @transformParams
 ```
 
 ---
@@ -129,7 +129,7 @@ $transformParams = @{
 	InPort = "./test_data/order.xml"
 	OutPort = $outputPath
 }
-Transform-PXXml @transformParams
+Invoke-PXXml @transformParams
 ```
 
 The primary port is detected from the pipeline (the `p:input`/`p:output` marked `primary="true"`, or the only declared port), falling back to the conventional `source`/`result` names. Arrays are treated as document sequences on the primary port. For XSLT processing, single values bind to the conventional `source`/`result` ports.
@@ -145,7 +145,7 @@ $transformParams = @{
 	InPort = @{ source = $xmlInput }
 	OutPort = @{ result = $outputPath }
 }
-Transform-PXXml @transformParams
+Invoke-PXXml @transformParams
 ```
 
 ---
@@ -162,7 +162,7 @@ $transformParams = @{
 	Namespace = $namespaces
 	Options = @{ "opt:label" = "namespaced option" }
 }
-Transform-PXXml @transformParams
+Invoke-PXXml @transformParams
 ```
 
 ### Run a Step Directly
@@ -171,13 +171,13 @@ Instead of writing a pipeline, run a single step. Your `-InPort`/`-OutPort` keys
 
 ```powershell
 # Run p:xslt directly on XML Calabash
-Transform-PXXml `
+Invoke-PXXml `
 	-Processor "xmlcalabash" `
 	-Step "p:xslt" `
 	-InPort @{ source = "./test_data/order.xml"; stylesheet = "./test_data/identity.xsl" }
 
 # Unprefixed names get the p: namespace
-Transform-PXXml `
+Invoke-PXXml `
 	-Processor "morganaxproc" `
 	-Step "identity" `
 	-InPort "./test_data/order.xml"
@@ -197,7 +197,7 @@ $transformParams = @{
 	Pipeline = "./test_data/option-values.xpl"
 	Options = @{ "opt:label" = "from the session registry" }
 }
-Transform-PXXml @transformParams
+Invoke-PXXml @transformParams
 ```
 
 ### Capture Output as a .NET XML Object
@@ -205,7 +205,7 @@ Transform-PXXml @transformParams
 When a pipeline writes XML to stdout, you can cast or assign the result directly to `[xml]` and navigate the DOM with dot notation:
 
 ```powershell
-[xml]$result = Transform-PXXml `
+[xml]$result = Invoke-PXXml `
 	-Processor "xmlcalabash" `
 	-Pipeline "./test_data/xmlhelloWorld.xpl"
 
@@ -220,7 +220,7 @@ $result.content  # => "Hello, World!"
 Because the output is a real `XmlDocument`, you can drill into any element:
 
 ```powershell
-[xml]$info = Transform-PXXml `
+[xml]$info = Invoke-PXXml `
 	-PackageResolution @{ TargetComposition = "pester-tests" } `
 	-Processor "xmlcalabash" `
 	-Pipeline "./test_data/processor.xpl"
@@ -230,33 +230,33 @@ $info.supplemental."xproc-engine-name"  # => "XML Calabash"
 
 ---
 
-### Pipe an XML Object into Transform-PXXml
+### Pipe an XML Object into Invoke-PXXml
 
-You can pipe a .NET `[xml]` object directly into `Transform-PXXml` via the PowerShell pipeline:
+You can pipe a .NET `[xml]` object directly into `Invoke-PXXml` via the PowerShell pipeline:
 
 ```powershell
 [xml]$xmlInput = "<root><message>Hello, World!</message></root>"
 
-$xmlInput | Transform-PXXml `
+$xmlInput | Invoke-PXXml `
 	-PackageResolution @{ TargetComposition = "pester-tests" } `
 	-Processor "xmlcalabash" `
 	-Pipeline "./test_data/xmlpassthru.xpl" `
 	-OutPort @{ result = (Join-Path $env:TEMP "powerxml-output.xml") }
 ```
 
-Each piped record is a separate invocation, like other PowerShell cmdlets: `"<a/>", "<b/>" | Transform-PXXml ...` runs the pipeline twice and emits one result per record, and zero records run nothing. To pass several documents to a single run as a document sequence, bind them to a port with `-InPort @{ source = @($doc1, $doc2) }` (see below). If `-OutPort` names a file, each record's run overwrites it, so use stdout when piping multiple records.
+Each piped record is a separate invocation, like other PowerShell cmdlets: `"<a/>", "<b/>" | Invoke-PXXml ...` runs the pipeline twice and emits one result per record, and zero records run nothing. To pass several documents to a single run as a document sequence, bind them to a port with `-InPort @{ source = @($doc1, $doc2) }` (see below). If `-OutPort` names a file, each record's run overwrites it, so use stdout when piping multiple records.
 
 ---
 
 ### Document Sequences as Object Arrays
 
-When a pipeline produces multiple documents, `Transform-PXXml` returns an array of `[xml]` objects. Each element is a fully navigable `XmlDocument`:
+When a pipeline produces multiple documents, `Invoke-PXXml` returns an array of `[xml]` objects. Each element is a fully navigable `XmlDocument`:
 
 ```powershell
 [xml]$doc1 = "<root><message>Doc1</message></root>"
 [xml]$doc2 = "<root><message>Doc2</message></root>"
 
-$results = Transform-PXXml `
+$results = Invoke-PXXml `
 	-PackageResolution @{ TargetComposition = "pester-tests" } `
 	-Processor "xmlcalabash" `
 	-Pipeline "./test_data/xmlseqpassthru.xpl" `
@@ -280,7 +280,7 @@ Since inputs and outputs are native .NET objects, you can chain transformations 
 # Run a pipeline, then query the XML result
 $doc1 = [xml]"<root><message>Doc1</message></root>"
 $doc2 = [xml]"<root><message>Doc2</message></root>"
-$messages = Transform-PXXml `
+$messages = Invoke-PXXml `
 	-PackageResolution @{ TargetComposition = "pester-tests" } `
 	-Processor "xmlcalabash" `
 	-Pipeline "./test_data/xmlseqpassthru.xpl" `
@@ -289,11 +289,11 @@ $messages = Transform-PXXml `
 
 # $messages is now a string array: @("Doc1", "Doc2")
 ```
-For more details, see the module documentation or run `Get-Help Transform-PXXml` in PowerShell.
+For more details, see the module documentation or run `Get-Help Invoke-PXXml` in PowerShell.
 
 ## Input Resolution
 
-`Transform-PXXml` accepts inputs in several forms, resolved in this order:
+`Invoke-PXXml` accepts inputs in several forms, resolved in this order:
 
 - **Filesystem paths** via `-Pipeline` / `-InPort` (the default)
 - **Direct XML content** via a parameter — strings and .NET XML objects are written to a temporary file automatically
@@ -303,18 +303,18 @@ For more details, see the module documentation or run `Get-Help Transform-PXXml`
 
 ```powershell
 # Illustrative: requires network access and a package containing helloWorld.xpl.
-Transform-PXXml `
+Invoke-PXXml `
 	-Processor "xmlcalabash" `
 	-Pipeline "pkg:codeberg/xmlcalabash/xmlcalabash3@3.0.54?filename=xmlcalabash-3.0.54.zip#helloWorld.xpl"
 
 # Illustrative: replace this example PURL and filename with an existing Maven package.
-Transform-PXXml `
+Invoke-PXXml `
 	-Processing "xslt" -Processor "dotnet" `
 	-Pipeline "pkg:maven/nist.gov/oscal-thing?filename=convert.xsl"
 
 # A file URI as input
 $inputUri = ([uri](Resolve-Path "./test_data/order.xml").Path).AbsoluteUri
-Transform-PXXml `
+Invoke-PXXml `
 	-Processor "xmlcalabash" `
 	-Step "p:identity" `
 	-InPort @{ source = $inputUri }
@@ -324,7 +324,7 @@ When a purl resolves to a directory, a file selector is required; ambiguous `fil
 
 ## Temporary File Ownership
 
-Each `Transform-PXXml` pipeline record owns its generated XML inputs,
+Each `Invoke-PXXml` pipeline record owns its generated XML inputs,
 stylesheets, MIME part files, and Morgana step shell. Processor adapters own
 generated configurations and stdin files. These files are removed in `finally`
 blocks on success and failure, after output has been read. Repeated calls do not
@@ -377,7 +377,7 @@ $transformParams = @{
 	InPort = "./test_data/order.xml"
 	Options = @{ greeting = "Hello"; name = "Phoenixml" }
 }
-Transform-PXXml @transformParams
+Invoke-PXXml @transformParams
 ```
 
 The resolver downloads the transitive dependency closure from NuGet. The first
@@ -406,7 +406,7 @@ Tools that manage their own jars (or ship a processor layout that PolyglotPM's d
 
 ```powershell
 # Illustrative: replace these paths with your installed jars and configuration.
-Transform-PXXml `
+Invoke-PXXml `
 	-Processor "morganaxproc" `
 	-ClassPath "C:/tools/lib/xercesImpl.jar;C:/tools/libraries/*;C:/tools/MorganaXProc-IIIse.jar" `
 	-Configuration "C:/tools/config/morgana.xml" `
@@ -418,13 +418,13 @@ Use `-PassthroughJava` for JVM options such as javaagents. When `-ClassPath` is 
 
 ## Multipart MIME
 
-Documents can travel in and out of `Transform-PXXml` as a single `multipart/mixed` file, with an `X-Port` header naming the port each part belongs to.
+Documents can travel in and out of `Invoke-PXXml` as a single `multipart/mixed` file, with an `X-Port` header naming the port each part belongs to.
 
 **As input** — any `-InPort` value that points at a multipart file is detected automatically: parts are parsed and routed to the ports named by their `X-Port` headers (parts without an `X-Port` go to the port the file was bound to, in order, as a sequence):
 
 ```powershell
 # Illustrative: routed.mime must contain source and stylesheet MIME parts.
-Transform-PXXml `
+Invoke-PXXml `
 	-Processor "xmlcalabash" `
 	-Step "p:xslt" `
 	-InPort @{ source = "./routed.mime" }
@@ -433,7 +433,7 @@ Transform-PXXml `
 **As output** — `-MultiplexOutput` writes every output (STDOUT documents plus any bound output ports) to one multipart file, STDOUT documents labeled with the conventional `result` port:
 
 ```powershell
-Transform-PXXml `
+Invoke-PXXml `
 	-Processor "xmlcalabash" `
 	-Step "p:xslt" `
 	-InPort @{ source = "./test_data/order.xml"; stylesheet = "./test_data/identity.xsl" } `
@@ -442,17 +442,17 @@ Transform-PXXml `
 
 Use `ConvertTo-PXMimeMultipart` to build such files yourself from parts with `Port`, `Content`, and `ContentType` properties. This works identically on both XProc processors (PowerXML handles the multipart format itself rather than relying on engine-specific options).
 
-**Payload fidelity** — `Parse-PXMimeMultipart` keeps each payload exactly as written: leading and trailing whitespace and CRLF/LF line breaks are preserved, and only the line break that belongs to the boundary delimiter is removed. A blank line before a delimiter is therefore part of the payload. `ConvertTo-PXNativeType` and multipart `-InPort` input decode `Content-Transfer-Encoding` (`7bit`, `8bit`, `binary`, `base64`, `quoted-printable`) before parsing XML or JSON, and honor the `charset` parameter for text. Unsupported encodings, malformed base64 or quoted-printable data, and unknown charsets throw instead of returning corrupted data. Binary media types (`image/*`, `audio/*`, `video/*`, `application/octet-stream`) with no declared encoding still accept base64 text for backward compatibility. Multipart files are read as UTF-8.
+**Payload fidelity** — `ConvertFrom-PXMimeMultipart` keeps each payload exactly as written: leading and trailing whitespace and CRLF/LF line breaks are preserved, and only the line break that belongs to the boundary delimiter is removed. A blank line before a delimiter is therefore part of the payload. `ConvertTo-PXNativeType` and multipart `-InPort` input decode `Content-Transfer-Encoding` (`7bit`, `8bit`, `binary`, `base64`, `quoted-printable`) before parsing XML or JSON, and honor the `charset` parameter for text. Unsupported encodings, malformed base64 or quoted-printable data, and unknown charsets throw instead of returning corrupted data. Binary media types (`image/*`, `audio/*`, `video/*`, `application/octet-stream`) with no declared encoding still accept base64 text for backward compatibility. Multipart files are read as UTF-8.
 
 ## Composition Registry
 
-Register a named composition once per session and select it as the default; `Transform-PXXml` then uses it whenever no `-PackageResolution` is given, resolving it a single time and caching the resolved paths (so the PolyglotPM engine does not run on every call):
+Register a named composition once per session and select it as the default; `Invoke-PXXml` then uses it whenever no `-PackageResolution` is given, resolving it a single time and caching the resolved paths (so the PolyglotPM engine does not run on every call):
 
 ```powershell
 Register-PXComposition -Name "my-work" -TargetComposition "oscal" -GetLatest
 Select-PXComposition -Name "my-work"
 
-Transform-PXXml `
+Invoke-PXXml `
 	-Processor "xmlcalabash" `
 	-Pipeline "./test_data/helloWorld.xpl"
 ```
@@ -467,7 +467,7 @@ Explicit `-PackageResolution` always wins over the session default. Re-register 
 - **A hashtable** — settings 1-1 with the engine's XML/JSON shape, merged over the auto-detected defaults (explicit entries win). XML Calabash also accepts explicit hashtables with `-ClassPath`, without injecting the default mimetype settings:
 
 ```powershell
-Transform-PXXml `
+Invoke-PXXml `
 	-Processor "morganaxproc" `
 	-Step "p:xslt" `
 	-InPort @{ source = "./test_data/order.xml"; stylesheet = "./test_data/identity.xsl" } `
@@ -483,7 +483,7 @@ to inspect the detected Morgana connectors.
 
 ## Failure Behavior
 
-When an XProc processor exits with a non-zero code (a failed or invalid pipeline, a missing step, or a connector error), `Transform-PXXml` throws with the engine's exit code and captured output instead of returning the error text as a result. Successful runs return the STDOUT documents as usual.
+When an XProc processor exits with a non-zero code (a failed or invalid pipeline, a missing step, or a connector error), `Invoke-PXXml` throws with the engine's exit code and captured output instead of returning the error text as a result. Successful runs return the STDOUT documents as usual.
 
 ## 1.0 Parameter and Return Contract
 
@@ -503,7 +503,7 @@ processing type, throw before dependency resolution or processor startup.
 `-OptionExpressions` is limited to the two XProc processors. `-Step` is
 XProc-only.
 
-`Transform-PXXml` writes results to the PowerShell success-output stream; it
+`Invoke-PXXml` writes results to the PowerShell success-output stream; it
 does not wrap them in a result object. Capture with `@(...)` when you need to
 preserve zero, one, or multiple output values:
 

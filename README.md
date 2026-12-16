@@ -19,7 +19,7 @@ PowerXML provides a unified interface for executing XML transformations from Pow
 
 ## Features
 
-- **Unified API** – Single `Transform-PXXml` CmdLet supports both XProc and XSLT processing
+- **Unified API** – Single `Invoke-PXXml` CmdLet supports both XProc and XSLT processing
 - **Composition Registry** – Register, select, and inspect software compositions per session; resolved paths are cached so PolyglotPM runs once per composition instead of on every call
 - **Direct Step Execution** – Run a single XProc step (e.g. `-Step "p:xslt"`) without writing a pipeline; XML Calabash runs steps natively, MorganaXProc uses a synthesized wrapper
 - **Flexible Input** – Accept file paths, URIs, Package URLs, XML strings, or .NET XML objects as input
@@ -75,17 +75,17 @@ stylesheet, and input files when using the installed package.
 ```powershell
 # Run a simple XProc pipeline
 $resolution = @{ TargetComposition = "pester-tests" }
-Transform-PXXml -PackageResolution $resolution `
+Invoke-PXXml -PackageResolution $resolution `
     -Pipeline "./test_data/helloWorld.xpl"
 
 # With input and output ports
-Transform-PXXml -PackageResolution $resolution `
+Invoke-PXXml -PackageResolution $resolution `
     -Pipeline "./test_data/xmlpassthru.xpl" `
     -InPort @{ source = "./test_data/order.xml" } `
     -OutPort @{ result = (Join-Path $env:TEMP "powerxml-order-total.xml") }
 
 # Pass options to the pipeline
-Transform-PXXml -PackageResolution $resolution `
+Invoke-PXXml -PackageResolution $resolution `
     -Pipeline "./test_data/optionalHelloWorld.xpl" `
     -Options @{ name = "World" }
 ```
@@ -94,12 +94,12 @@ Transform-PXXml -PackageResolution $resolution `
 
 ```powershell
 # Using .NET XSLT processor
-Transform-PXXml -Processing "xslt" -Processor "dotnet" `
+Invoke-PXXml -Processing "xslt" -Processor "dotnet" `
     -Pipeline "./test_data/hello.xsl" `
     -InPort @{ source = "./test_data/order.xml" }
 
 # Using MSXML (Windows)
-Transform-PXXml -Processing "xslt" -Processor "msxml" `
+Invoke-PXXml -Processing "xslt" -Processor "msxml" `
     -Pipeline "./test_data/hello.xsl" `
     -InPort @{ source = "./test_data/order.xml" } `
     -OutPort @{ result = (Join-Path $env:TEMP "powerxml-hello.xml") }
@@ -110,20 +110,20 @@ Transform-PXXml -Processing "xslt" -Processor "msxml" `
 ```powershell
 # Pass .NET XML object as pipeline
 [xml]$pipeline = Get-Content "./test_data/helloWorld.xpl" -Raw
-Transform-PXXml -Pipeline $pipeline
+Invoke-PXXml -Pipeline $pipeline
 
 # Pass XML string as input
 $xmlInput = "<root><item>Hello</item></root>"
-Transform-PXXml -Pipeline "./test_data/xmlpassthru.xpl" `
+Invoke-PXXml -Pipeline "./test_data/xmlpassthru.xpl" `
     -InPort @{ source = $xmlInput }
 ```
 See [USAGE.md](USAGE.md) for more examples and advanced usage scenarios.
 
 ## API Reference
 
-### Transform-PXXml
+### Invoke-PXXml
 
-Main function for XML transformations. Full documentation available via `Get-Help Transform-PXXml`.
+Main function for XML transformations. Full documentation available via `Get-Help Invoke-PXXml`.
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
@@ -147,14 +147,19 @@ Main function for XML transformations. Full documentation available via `Get-Hel
 | `-MultiplexOutput` | string | XProc only: write all outputs (STDOUT + bound ports) to one multipart/mixed file with `X-Port` headers |
 | `-ClassPath` | string | XProc only: a ready-made Java classpath used verbatim, bypassing PolyglotPM dependency resolution |
 
-The PowerXML module exports `Transform-PXXml`; `Register-PXComposition`,
+The PowerXML module exports `Invoke-PXXml`; `Register-PXComposition`,
 `Unregister-PXComposition`, `Get-PXComposition`, and `Select-PXComposition`;
 `Register-PXNamespace`, `Unregister-PXNamespace`, and `Get-PXNamespace`; and
 the helpers `Get-PXClassPath`, `Get-PXMultiXmlDocuments`,
 `Get-PXMorganaAutoConfig`, `ConvertTo-PXXmlConfig`, `ConvertTo-PXMimeMultipart`,
-`Parse-PXMimeMultipart`, and `ConvertTo-PXNativeType`. Polyglot
+`ConvertFrom-PXMimeMultipart`, and `ConvertTo-PXNativeType`. Polyglot
 package-manager commands such as `Test-Composition` require importing
 `polyglot/polyglot.psm1` separately.
+
+**Command-name migration:** before 1.0, `Transform-PXXml` was renamed to
+`Invoke-PXXml`, and `Parse-PXMimeMultipart` was renamed to
+`ConvertFrom-PXMimeMultipart`. Update scripts to use the new names; no
+compatibility aliases are exported for the old names.
 
 For both XProc processors, `Options = @{ name = "John" }` supplies the string `John`, while `OptionExpressions = @{ name = "concat('Jo', 'hn')" }` evaluates XPath. Strings are never inferred to be expressions: `"5 + 3"`, `"?5 + 3"`, and `"'John'"` remain literal strings. Numbers and booleans retain their value types. Nulls, arrays, maps, and other objects are rejected in `Options`; use explicit expressions for values such as `()`, `(1, 2)`, or `map { 'key': 'value' }`.
 
@@ -178,7 +183,7 @@ the PowerXML module; import `polyglot/polyglot.psm1` to use them directly.
 
 ### Composition Registry
 
-Session-scoped software compositions, used by `Transform-PXXml` when no `-PackageResolution` is given (explicit entries take precedence). Compositions resolve once and cache their paths:
+Session-scoped software compositions, used by `Invoke-PXXml` when no `-PackageResolution` is given (explicit entries take precedence). Compositions resolve once and cache their paths:
 
 ```powershell
 Register-PXComposition -Name "my-tests" -TargetComposition "pester-tests"
@@ -189,12 +194,12 @@ Unregister-PXComposition -Name "my-tests"
 
 ### Namespace Registry
 
-Session-scoped namespace declarations, merged into every `Transform-PXXml` XProc invocation (explicit `-Namespace` entries take precedence):
+Session-scoped namespace declarations, merged into every `Invoke-PXXml` XProc invocation (explicit `-Namespace` entries take precedence):
 
 ```powershell
 Register-PXNamespace -Prefix "opt" -Uri "urn:powerxml:options"
 Get-PXNamespace
-Transform-PXXml -Pipeline "./test_data/option-values.xpl" `
+Invoke-PXXml -Pipeline "./test_data/option-values.xpl" `
     -Options @{ "opt:label" = "registered namespace" }
 Unregister-PXNamespace -Prefix "opt"
 ```
@@ -228,7 +233,7 @@ The SBOM defines named "compositions" that group dependencies for specific use c
 Select a composition through `-PackageResolution`:
 
 ```powershell
-Transform-PXXml -PackageResolution @{ TargetComposition = "pester-tests" } `
+Invoke-PXXml -PackageResolution @{ TargetComposition = "pester-tests" } `
     -Pipeline "./test_data/helloWorld.xpl"
 ```
 
@@ -249,7 +254,7 @@ Test-Composition -SbomPath "./sbom.xml" -TargetComposition "pester-tests"
 PowerXML/
 ├── powerxml.psm1       # Module definition
 ├── powerxml.psd1       # Module manifest
-├── powerxml.ps1        # Core Transform-PXXml function
+├── powerxml.ps1        # Core Invoke-PXXml function
 ├── xproc.ps1           # XProc processor wrappers (XML Calabash, Morgana)
 ├── xslt.ps1            # XSLT processor wrappers (.NET, MSXML, Altova, xsltproc)
 ├── utilities.ps1       # MIME parsing, type conversion, helpers

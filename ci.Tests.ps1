@@ -10,6 +10,31 @@ $dependencyCases = @(
 	}
 )
 
+Describe "Exported command verbs" {
+	It "uses approved verbs and imports without unapproved-verb warnings" {
+		$importWarnings = @()
+		$importParams = @{
+			Name = "$PSScriptRoot\powerxml.psd1"
+			Force = $true
+			PassThru = $true
+			WarningVariable = "importWarnings"
+		}
+		$module = Import-Module @importParams
+		$approvedVerbs = @(Get-Verb | Select-Object -ExpandProperty Verb)
+		$unapprovedCommands = @(
+			$module.ExportedCommands.Values |
+				Where-Object { $_.Verb -and $_.Verb -notin $approvedVerbs }
+		)
+
+		$unapprovedCommands | Should -BeNullOrEmpty
+		@($importWarnings | Where-Object { $_.Message -match "unapproved verbs" }) | Should -BeNullOrEmpty
+		$module.ExportedCommands.Keys | Should -Contain "Invoke-PXXml"
+		$module.ExportedCommands.Keys | Should -Contain "ConvertFrom-PXMimeMultipart"
+		$module.ExportedCommands.Keys | Should -Not -Contain "Transform-PXXml"
+		$module.ExportedCommands.Keys | Should -Not -Contain "Parse-PXMimeMultipart"
+	}
+}
+
 Describe "Required CI validation" -Skip:($PSVersionTable.PSEdition -eq "Desktop") {
 	BeforeAll {
 		$readParams = @{

@@ -212,7 +212,7 @@ jobs:
               Pipeline = $stylesheet
               InPort = $inputXml
           }
-          [xml]$actual = Transform-PXXml @transformParams
+          [xml]$actual = Invoke-PXXml @transformParams
           if ($actual.DocumentElement.OuterXml -ne $inputXml.DocumentElement.OuterXml) {
               throw "The staged module failed the identity transformation smoke test."
           }

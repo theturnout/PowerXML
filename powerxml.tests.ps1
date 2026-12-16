@@ -62,7 +62,7 @@ Describe "XProc option value contract" {
 			@{ Name = "Unicode"; Text = ("caf" + [char]0x00E9 + " " + [char]::ConvertFromUtf32(0x1F642)) }
 		) {
 			$script:OptionTestParams.Options = @{ text = $Text; value = $Text }
-			[xml]$actual = Transform-PXXml @script:OptionTestParams
+			[xml]$actual = Invoke-PXXml @script:OptionTestParams
 			$actual.result.text | Should -BeExactly $Text
 			$actual.result.value | Should -BeExactly $Text
 			$actual.result.type | Should -BeExactly "string"
@@ -79,7 +79,7 @@ Describe "XProc option value contract" {
 			@{ Name = "NaN"; Value = [double]::NaN; Expected = "NaN"; Type = "double" }
 		) {
 			$script:OptionTestParams.Options = @{ value = $Value }
-			[xml]$actual = Transform-PXXml @script:OptionTestParams
+			[xml]$actual = Invoke-PXXml @script:OptionTestParams
 			$actual.result.value | Should -BeExactly $Expected
 			$actual.result.type | Should -BeExactly $Type
 		}
@@ -95,7 +95,7 @@ Describe "XProc option value contract" {
 		) {
 			$script:OptionTestParams.Options = @{ text = "literal"; count = 42; enabled = $true; amount = [decimal]25.5 }
 			$script:OptionTestParams.OptionExpressions = @{ value = $Expression; "opt:label" = "concat('namespaced', ' expression')" }
-			[xml]$actual = Transform-PXXml @script:OptionTestParams
+			[xml]$actual = Invoke-PXXml @script:OptionTestParams
 			$actual.result.text | Should -BeExactly "literal"
 			$actual.result.count | Should -BeExactly "42"
 			$actual.result.enabled | Should -BeExactly "true"
@@ -110,7 +110,7 @@ Describe "XProc option value contract" {
 			@{ Name = "EQName"; OptionName = "Q{urn:powerxml:options}label" }
 		) {
 			$script:OptionTestParams.Options = @{ $OptionName = "O'Brien said `"hello`"" }
-			[xml]$actual = Transform-PXXml @script:OptionTestParams
+			[xml]$actual = Invoke-PXXml @script:OptionTestParams
 			$actual.result.label | Should -BeExactly "O'Brien said `"hello`""
 		}
 
@@ -119,7 +119,7 @@ Describe "XProc option value contract" {
 			try {
 				[System.Threading.Thread]::CurrentThread.CurrentCulture = [System.Globalization.CultureInfo]::GetCultureInfo("fr-FR")
 				$script:OptionTestParams.Options = @{ amount = [decimal]25.5; value = [double]1.5 }
-				[xml]$actual = Transform-PXXml @script:OptionTestParams
+				[xml]$actual = Invoke-PXXml @script:OptionTestParams
 				$actual.result.amount | Should -BeExactly "25.5"
 				$actual.result.value | Should -BeExactly "1.5"
 			}
@@ -140,13 +140,13 @@ Describe "XProc option value contract" {
 				Options = $LiteralOptions
 				OptionExpressions = $Expressions
 			}
-			[xml]$actual = Transform-PXXml @transformParams
+			[xml]$actual = Invoke-PXXml @transformParams
 			$actual.DocumentElement.LocalName | Should -BeExactly "one"
 		}
 
 		It "Surfaces invalid XPath instead of treating it as a literal" {
 			$script:OptionTestParams.OptionExpressions = @{ value = "5 +" }
-			{ Transform-PXXml @script:OptionTestParams } | Should -Throw "*failed with exit code*"
+			{ Invoke-PXXml @script:OptionTestParams } | Should -Throw "*failed with exit code*"
 		}
 
 		It "Mixes literal and expression options in direct step mode" {
@@ -161,13 +161,13 @@ Describe "XProc option value contract" {
 					"attribute-value" = "concat('Hello', ' ', 'World')"
 				}
 			}
-			[xml]$actual = Transform-PXXml @transformParams
+			[xml]$actual = Invoke-PXXml @transformParams
 			$actual.root.label | Should -BeExactly "Hello World"
 		}
 	}
 }
 
-Describe 'Transform-PXXml' {
+Describe 'Invoke-PXXml' {
     Context "Run for each XProc processor" -ForEach @(
         @{Name = "xmlcalabash"; EngineName = "XML Calabash" }, @{Name = "morganaxproc"; EngineName = "MorganaXProc-IIIse" }
     ) {
@@ -175,45 +175,45 @@ Describe 'Transform-PXXml' {
             Import-Module "$PSScriptRoot/powerxml.psm1" -Force -DisableNameChecking
         }
         It "$($_.Name) - Should exist as a function" {
-            Get-Command Transform-PXXml | Should -Not -BeNullOrEmpty
+            Get-Command Invoke-PXXml | Should -Not -BeNullOrEmpty
         }
-        # Add more specific tests for Transform-PXXml here
+        # Add more specific tests for Invoke-PXXml here
         It "$($_.Name) - Should run basic pipeline, stderr" {        
-            Transform-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name -Pipeline "$PSScriptRoot/test_data/helloWorld.xpl" -Verbose | Should -BeLike "*Hello, World!" 
+            Invoke-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name -Pipeline "$PSScriptRoot/test_data/helloWorld.xpl" -Verbose | Should -BeLike "*Hello, World!"
             #-Processing "xproc" -Processor "xmlcalabash" -PackageResolution @{TargetComposition = "oscal"} -InPipe -InPort @{} -OutPort @{} -Catalog "$PSScriptRoot/test_data/catalog.xml" -Passthrough @() -PassthroughJava @()
         }
 
         It "$($_.Name) - Should accept pipeline as raw XML string" {
             $rawXml = Get-Content "$PSScriptRoot/test_data/helloWorld.xpl" -Raw
-            $result = Transform-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name -Pipeline $rawXml
+            $result = Invoke-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name -Pipeline $rawXml
             $result | Should -BeLike "*Hello, World!*"
         }
 
         It "$($_.Name) - Should accept pipeline as .NET XML object" {
             [xml]$xmlObj = Get-Content "$PSScriptRoot/test_data/helloWorld.xpl" -Raw
-            $result = Transform-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name -Pipeline $xmlObj
+            $result = Invoke-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name -Pipeline $xmlObj
             $result | Should -BeLike "*Hello, World!*"
         }
 
         It "$($_.Name) - Should run basic pipeline with options, stderr" {
-            Transform-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name -Pipeline "$PSScriptRoot/test_data/optionalHelloWorld.xpl" -Options @{ name = "John" } | Should -BeLike "*Hello, John!"
+            Invoke-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name -Pipeline "$PSScriptRoot/test_data/optionalHelloWorld.xpl" -Options @{ name = "John" } | Should -BeLike "*Hello, John!"
         }
 
         It "$($_.Name) - Should be running with correct processor" {        
-            [xml]$xmlContent = Transform-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name -Pipeline "$PSScriptRoot/test_data/processor.xpl"        
+            [xml]$xmlContent = Invoke-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name -Pipeline "$PSScriptRoot/test_data/processor.xpl"
             $xmlContent.supplemental."xproc-engine-name" | Should -Be $_.EngineName
         } 
 
         It "$($_.Name) - Should generate output to file" {
             $outputFileName = "$TestDrive/output.xml"
-            Transform-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name -Pipeline "$PSScriptRoot/test_data/xmlhelloWorld.xpl" -OutPort @{"result" = $outputFileName }
+            Invoke-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name -Pipeline "$PSScriptRoot/test_data/xmlhelloWorld.xpl" -OutPort @{"result" = $outputFileName }
             Test-Path $outputFileName | Should -Be $true
             [xml]$xmlContent = Get-Content $outputFileName -Raw
             $xmlContent.content | Should -Be "Hello, World!"
         } 
 
         It "$($_.Name) - Should generate output to stdout" {    
-            $xmlContent = Transform-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name -Pipeline "$PSScriptRoot/test_data/xmlhelloWorld.xpl" 
+            $xmlContent = Invoke-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name -Pipeline "$PSScriptRoot/test_data/xmlhelloWorld.xpl"
             ([xml]$xmlContent).content | Should -Be "Hello, World!"
         } 
         It "$($_.Name) - Should passthrough input to output via file" {
@@ -221,7 +221,7 @@ Describe 'Transform-PXXml' {
             $outputFileName = "$TestDrive/output.xml"
             [xml]$xmlInput = "<?xml version=`"1.0`" encoding=`"utf-8`"?><root><message>Hello, World!</message></root>"
             $xmlInput.Save($inputFileName)
-            Transform-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name -Pipeline "$PSScriptRoot/test_data/xmlpassthru.xpl" -InPort @{"source" = $inputFileName } -OutPort @{"result" = $outputFileName }
+            Invoke-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name -Pipeline "$PSScriptRoot/test_data/xmlpassthru.xpl" -InPort @{"source" = $inputFileName } -OutPort @{"result" = $outputFileName }
             Test-Path $outputFileName | Should -Be $true        
             [xml]$xmlOutput = Get-Content $outputFileName -Raw
             $xmlInput.OuterXml | Should -Be $xmlOutput.OuterXml
@@ -230,7 +230,7 @@ Describe 'Transform-PXXml' {
         It "$($_.Name) - Should pass input via object" {
             $outputFileName = "$TestDrive/output.xml"
             [xml]$xmlInput = "<?xml version=`"1.0`" encoding=`"utf-8`"?><root><message>Hello, World!</message></root>"
-            Transform-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name -Pipeline "$PSScriptRoot/test_data/xmlpassthru.xpl" -InPort @{"source" = $xmlInput } -OutPort @{"result" = $outputFileName }
+            Invoke-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name -Pipeline "$PSScriptRoot/test_data/xmlpassthru.xpl" -InPort @{"source" = $xmlInput } -OutPort @{"result" = $outputFileName }
             Test-Path $outputFileName | Should -Be $true        
             [xml]$xmlOutput = Get-Content $outputFileName -Raw
             $xmlInput.OuterXml | Should -Be $xmlOutput.OuterXml
@@ -238,52 +238,52 @@ Describe 'Transform-PXXml' {
         It "$($_.Name) - Should pass input via object through STDIN" {
             $outputFileName = "$TestDrive/output2.xml"
             [xml]$xmlInput = "<?xml version=`"1.0`" encoding=`"utf-8`"?><root><message>Hello, World!</message></root>"
-            $xmlInput | Transform-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name -Pipeline "$PSScriptRoot/test_data/xmlpassthru.xpl" -OutPort @{"result" = $outputFileName }
+            $xmlInput | Invoke-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name -Pipeline "$PSScriptRoot/test_data/xmlpassthru.xpl" -OutPort @{"result" = $outputFileName }
             Test-Path $outputFileName | Should -Be $true        
             [xml]$xmlOutput = Get-Content $outputFileName -Raw
             $xmlInput.OuterXml | Should -Be $xmlOutput.OuterXml
         }
         It 'Should handle option:opt=value' {
             $pipeline = "$PSScriptRoot/test_data/optionalHelloWorld.xpl"
-            Transform-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name -Pipeline $pipeline -Options @{ name = "value" } | Should -BeLike "*Hello, value!"
+            Invoke-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name -Pipeline $pipeline -Options @{ name = "value" } | Should -BeLike "*Hello, value!"
         }
         # It 'Should handle option:Q{http://some-namespace}opt=5+3' {
         #     $pipeline = "$PSScriptRoot/test_data/optionalHelloWorld.xpl"
-        #     Transform-PXXml -PackageResolution @{TargetComposition = "pester-tests"} -Processor $_.Name -Pipeline $pipeline -Options @{ 'Q{http://some-namespace}opt' = "5+3" } | Should -BeLike "*Hello, 5+3!"
+        #     Invoke-PXXml -PackageResolution @{TargetComposition = "pester-tests"} -Processor $_.Name -Pipeline $pipeline -Options @{ 'Q{http://some-namespace}opt' = "5+3" } | Should -BeLike "*Hello, 5+3!"
         # }
         # It 'Should handle option:pre:opt=42' {
         #     $pipeline = "$PSScriptRoot/test_data/optionalHelloWorld.xpl"
         #     $namespaces = @{ pre = "http://example.com/pre" }
-        #     Transform-PXXml -PackageResolution @{TargetComposition = "pester-tests"} -Processor $_.Name -Pipeline $pipeline -Options @{ 'pre:opt' = 42 } | Should -BeLike "*Hello, 42!"
+        #     Invoke-PXXml -PackageResolution @{TargetComposition = "pester-tests"} -Processor $_.Name -Pipeline $pipeline -Options @{ 'pre:opt' = 42 } | Should -BeLike "*Hello, 42!"
         # }
         #  It 'Should handle option:pre:opt=?40+2' {
         #      $pipeline = "$PSScriptRoot/test_data/optionalHelloWorld.xpl"
-        #      Transform-PXXml -PackageResolution @{TargetComposition = "pester-tests"} -Processor $_.Name -Pipeline $pipeline -Options @{ 'pre:opt' = '?40+2' } | Should -BeLike "*Hello, ?40+2!"
+        #      Invoke-PXXml -PackageResolution @{TargetComposition = "pester-tests"} -Processor $_.Name -Pipeline $pipeline -Options @{ 'pre:opt' = '?40+2' } | Should -BeLike "*Hello, ?40+2!"
         #  }
         #  It "Should handle option:map=map{'key':'value'}" {
         #      $pipeline = "$PSScriptRoot/test_data/optionalHelloWorld.xpl"
         #      $map = @{ key = 'value' }
-        #      Transform-PXXml -PackageResolution @{TargetComposition = "pester-tests"} -Processor $_.Name -Pipeline $pipeline -Options @{ map = $map } | Should -BeLike "*Hello, @{key = value}!"
+        #      Invoke-PXXml -PackageResolution @{TargetComposition = "pester-tests"} -Processor $_.Name -Pipeline $pipeline -Options @{ map = $map } | Should -BeLike "*Hello, @{key = value}!"
         #  }
         #  It 'Should handle option:date=2020-03-28T13:53:00' {
         #      $pipeline = "$PSScriptRoot/test_data/optionalHelloWorld.xpl"
-        #      Transform-PXXml -PackageResolution @{TargetComposition = "pester-tests"} -Processor $_.Name -Pipeline $pipeline -Options @{ date = '2020-03-28T13:53:00' } | Should -BeLike "*Hello, 2020-03-28T13:53:00!"
+        #      Invoke-PXXml -PackageResolution @{TargetComposition = "pester-tests"} -Processor $_.Name -Pipeline $pipeline -Options @{ date = '2020-03-28T13:53:00' } | Should -BeLike "*Hello, 2020-03-28T13:53:00!"
         #  }
         #  It 'Should handle option:name=Q{http://some-namespace}name' {
         #      $pipeline = "$PSScriptRoot/test_data/optionalHelloWorld.xpl"
-        #      Transform-PXXml -PackageResolution @{TargetComposition = "pester-tests"} -Processor $_.Name -Pipeline $pipeline -Options @{ name = 'Q{http://some-namespace}name' } | Should -BeLike "*Hello, Q{http://some-namespace}name!"
+        #      Invoke-PXXml -PackageResolution @{TargetComposition = "pester-tests"} -Processor $_.Name -Pipeline $pipeline -Options @{ name = 'Q{http://some-namespace}name' } | Should -BeLike "*Hello, Q{http://some-namespace}name!"
         #  }
         #  It 'Should handle option:doc="parse-xml(/' {
         #      $pipeline = "$PSScriptRoot/test_data/optionalHelloWorld.xpl"
-        #      Transform-PXXml -PackageResolution @{TargetComposition = "pester-tests"} -Processor $_.Name -Pipeline $pipeline -Options @{ doc = "parse-xml('<node />')" } | Should -BeLike "*Hello, parse-xml('<node />')!"
+        #      Invoke-PXXml -PackageResolution @{TargetComposition = "pester-tests"} -Processor $_.Name -Pipeline $pipeline -Options @{ doc = "parse-xml('<node />')" } | Should -BeLike "*Hello, parse-xml('<node />')!"
         #  }
         #  It "Should handle option:numbers='(1, 1+1, 2+1)'" {
         #      $pipeline = "$PSScriptRoot/test_data/optionalHelloWorld.xpl"
-        #      Transform-PXXml -PackageResolution @{TargetComposition = "pester-tests"} -Processor $_.Name -Pipeline $pipeline -Options @{ numbers = '(1, 1+1, 2+1)' } | Should -BeLike "*Hello, (1, 1+1, 2+1)!"
+        #      Invoke-PXXml -PackageResolution @{TargetComposition = "pester-tests"} -Processor $_.Name -Pipeline $pipeline -Options @{ numbers = '(1, 1+1, 2+1)' } | Should -BeLike "*Hello, (1, 1+1, 2+1)!"
         #  }
         #  It 'Should handle option:numbers=(1,1+1,2+1,2+2)' {
         #      $pipeline = "$PSScriptRoot/test_data/optionalHelloWorld.xpl"
-        #      Transform-PXXml -PackageResolution @{TargetComposition = "pester-tests"} -Processor $_.Name -Pipeline $pipeline -Options @{ numbers = '(1,1+1,2+1,2+2)' } | Should -BeLike "*Hello, (1,1+1,2+1,2+2)!"
+        #      Invoke-PXXml -PackageResolution @{TargetComposition = "pester-tests"} -Processor $_.Name -Pipeline $pipeline -Options @{ numbers = '(1,1+1,2+1,2+2)' } | Should -BeLike "*Hello, (1,1+1,2+1,2+2)!"
         #  }
         It "$($_.Name) - Should support document sequences on input port - file-based" {
             $inputFile1 = "$TestDrive/input1.xml"
@@ -293,7 +293,7 @@ Describe 'Transform-PXXml' {
             $xmlInput1.Save($inputFile1)
             $xmlInput2.Save($inputFile2)
             $outputFileName = "$TestDrive/output.xml"
-            $result = Transform-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name -Pipeline "$PSScriptRoot/test_data/xmlseqpassthru.xpl" -InPort @{ source = @($inputFile1, $inputFile2) } -OutPort @{ result = $outputFileName }
+            $result = Invoke-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name -Pipeline "$PSScriptRoot/test_data/xmlseqpassthru.xpl" -InPort @{ source = @($inputFile1, $inputFile2) } -OutPort @{ result = $outputFileName }
             Test-Path $outputFileName | Should -Be $true
             $xmlOutput = Get-Content $outputFileName -Raw
             $xmlOutput | Should -BeLike "*Doc1*"
@@ -302,7 +302,7 @@ Describe 'Transform-PXXml' {
         It "$($_.Name) - Should support document sequences on input port - object-based" {
             [xml]$xmlInput1 = "<?xml version='1.0'?><root><message>Doc1</message></root>"
             [xml]$xmlInput2 = "<?xml version='1.0'?><root><message>Doc2</message></root>"            
-            $result = Transform-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name -Pipeline "$PSScriptRoot/test_data/xmlseqpassthru.xpl" -InPort @{ source = @($xmlInput1, $xmlInput2) }
+            $result = Invoke-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name -Pipeline "$PSScriptRoot/test_data/xmlseqpassthru.xpl" -InPort @{ source = @($xmlInput1, $xmlInput2) }
             # result is XmlDocument
             $result[0] | Should -BeOfType [xml]
             $result[1] | Should -BeOfType [xml]            
@@ -312,7 +312,7 @@ Describe 'Transform-PXXml' {
             $outputFileName = "$TestDrive/co_output.xml"
             [xml]$xmlInput = "<?xml version=`"1.0`" encoding=`"utf-8`"?><root><message>CollectMe</message></root>"
             $xmlInput.Save($inputFileName)
-            $result = Transform-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name -Pipeline "$PSScriptRoot/test_data/xmlpassthru.xpl" -InPort @{"source" = $inputFileName } -OutPort @{"result" = $outputFileName } -CollectOutput
+            $result = Invoke-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name -Pipeline "$PSScriptRoot/test_data/xmlpassthru.xpl" -InPort @{"source" = $inputFileName } -OutPort @{"result" = $outputFileName } -CollectOutput
             # File should still be written to disk
             Test-Path $outputFileName | Should -Be $true
             # Result should contain the document from the output file
@@ -323,7 +323,7 @@ Describe 'Transform-PXXml' {
         }
 
         It "$($_.Name) - CollectOutput without outPort should behave like normal" {
-            $result = Transform-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name -Pipeline "$PSScriptRoot/test_data/xmlhelloWorld.xpl" -CollectOutput
+            $result = Invoke-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name -Pipeline "$PSScriptRoot/test_data/xmlhelloWorld.xpl" -CollectOutput
             ([xml]$result).content | Should -Be "Hello, World!"
         }
 
@@ -335,7 +335,7 @@ Describe 'Transform-PXXml' {
             $xmlInput1.Save($inputFile1)
             $xmlInput2.Save($inputFile2)
             $outputFileName = "$TestDrive/co_seq_output.xml"
-            $result = Transform-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name -Pipeline "$PSScriptRoot/test_data/xmlseqpassthru.xpl" -InPort @{ source = @($inputFile1, $inputFile2) } -OutPort @{ result = $outputFileName } -CollectOutput
+            $result = Invoke-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name -Pipeline "$PSScriptRoot/test_data/xmlseqpassthru.xpl" -InPort @{ source = @($inputFile1, $inputFile2) } -OutPort @{ result = $outputFileName } -CollectOutput
             # File should exist on disk
             Test-Path $outputFileName | Should -Be $true
             # Result should contain XML documents from the collected output
@@ -349,7 +349,7 @@ Describe 'Transform-PXXml' {
             $outputFileName = "$TestDrive/defport_output.xml"
             [xml]$xmlInput = "<?xml version=`"1.0`" encoding=`"utf-8`"?><root><message>DefaultPort</message></root>"
             $xmlInput.Save($inputFileName)
-            Transform-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name -Pipeline "$PSScriptRoot/test_data/xmlpassthru.xpl" -InPort $inputFileName -OutPort @{ result = $outputFileName }
+            Invoke-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name -Pipeline "$PSScriptRoot/test_data/xmlpassthru.xpl" -InPort $inputFileName -OutPort @{ result = $outputFileName }
             Test-Path $outputFileName | Should -Be $true
             [xml]$xmlOutput = Get-Content $outputFileName -Raw
             $xmlInput.OuterXml | Should -Be $xmlOutput.OuterXml
@@ -357,7 +357,7 @@ Describe 'Transform-PXXml' {
 
         It "$($_.Name) - Should bind single OutPort value to the primary port" {
             $outputFileName = "$TestDrive/defport_output2.xml"
-            Transform-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name -Pipeline "$PSScriptRoot/test_data/xmlhelloWorld.xpl" -OutPort $outputFileName
+            Invoke-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name -Pipeline "$PSScriptRoot/test_data/xmlhelloWorld.xpl" -OutPort $outputFileName
             Test-Path $outputFileName | Should -Be $true
             [xml]$xmlContent = Get-Content $outputFileName -Raw
             $xmlContent.content | Should -Be "Hello, World!"
@@ -366,7 +366,7 @@ Describe 'Transform-PXXml' {
         It "$($_.Name) - Should accept an XML object as single InPort value" {
             $outputFileName = "$TestDrive/defport_output3.xml"
             [xml]$xmlInput = "<?xml version=`"1.0`" encoding=`"utf-8`"?><root><message>ObjDefaultPort</message></root>"
-            Transform-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name -Pipeline "$PSScriptRoot/test_data/xmlpassthru.xpl" -InPort $xmlInput -OutPort @{ result = $outputFileName }
+            Invoke-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name -Pipeline "$PSScriptRoot/test_data/xmlpassthru.xpl" -InPort $xmlInput -OutPort @{ result = $outputFileName }
             Test-Path $outputFileName | Should -Be $true
             [xml]$xmlOutput = Get-Content $outputFileName -Raw
             $xmlInput.OuterXml | Should -Be $xmlOutput.OuterXml
@@ -380,7 +380,7 @@ Describe 'Transform-PXXml' {
             $xmlInput1.Save($inputFile1)
             $xmlInput2.Save($inputFile2)
             $outputFileName = "$TestDrive/defport_seq_output.xml"
-            Transform-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name -Pipeline "$PSScriptRoot/test_data/xmlseqpassthru.xpl" -InPort @($inputFile1, $inputFile2) -OutPort @{ result = $outputFileName }
+            Invoke-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name -Pipeline "$PSScriptRoot/test_data/xmlseqpassthru.xpl" -InPort @($inputFile1, $inputFile2) -OutPort @{ result = $outputFileName }
             $xmlOutput = Get-Content $outputFileName -Raw
             $xmlOutput | Should -BeLike "*DefDoc1*"
             $xmlOutput | Should -BeLike "*DefDoc2*"
@@ -404,7 +404,7 @@ Describe 'Transform-PXXml' {
             $outputFileName = "$TestDrive/defport_multi_output.xml"
             [xml]$xmlInput = "<?xml version=`"1.0`" encoding=`"utf-8`"?><root><message>MultiPort</message></root>"
             $xmlInput.Save($inputFileName)
-            Transform-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name -Pipeline $pipelineFile -InPort $inputFileName -OutPort @{ result = $outputFileName }
+            Invoke-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name -Pipeline $pipelineFile -InPort $inputFileName -OutPort @{ result = $outputFileName }
             Test-Path $outputFileName | Should -Be $true
             [xml]$xmlOutput = Get-Content $outputFileName -Raw
             $xmlInput.OuterXml | Should -Be $xmlOutput.OuterXml
@@ -429,14 +429,14 @@ Describe 'Transform-PXXml' {
             $outputFileName = "$TestDrive/defport_single_output.xml"
             [xml]$xmlInput = "<?xml version=`"1.0`" encoding=`"utf-8`"?><root><message>SinglePort</message></root>"
             $xmlInput.Save($inputFileName)
-            Transform-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name -Pipeline $pipelineFile -InPort $inputFileName -OutPort @{ result = $outputFileName }
+            Invoke-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name -Pipeline $pipelineFile -InPort $inputFileName -OutPort @{ result = $outputFileName }
             Test-Path $outputFileName | Should -Be $true
             [xml]$xmlOutput = Get-Content $outputFileName -Raw
             $xmlInput.OuterXml | Should -Be $xmlOutput.OuterXml
         }
 
         It "$($_.Name) - Should process XPL using invisible XML with the processor in targetComposition" {
-            $result = Transform-PXXml -PackageResolution @{TargetComposition = "oscal" } -Processor $_.Name -Pipeline "$PSScriptRoot/test_data/ixml.xpl"
+            $result = Invoke-PXXml -PackageResolution @{TargetComposition = "oscal" } -Processor $_.Name -Pipeline "$PSScriptRoot/test_data/ixml.xpl"
             $result | Should -BeLike "*March*"
         }
             
@@ -445,7 +445,7 @@ Describe 'Transform-PXXml' {
     # It 'Should place output on the pipeline' {
     #     $outputFileName = Join-Path $global:TestDir "output2.xml"
     #     [xml]$xmlInput = "<?xml version=`"1.0`" encoding=`"utf-8`"?><root><message>Hello, World!</message></root>"
-    #     $xmlInput | Transform-PXXml -PackageResolution @{TargetComposition = "pester-tests"} -Processor $_ -Pipeline "$PSScriptRoot/test_data/xmlpassthru.xpl" -OutPort @{"result" = $outputFileName}
+    #     $xmlInput | Invoke-PXXml -PackageResolution @{TargetComposition = "pester-tests"} -Processor $_ -Pipeline "$PSScriptRoot/test_data/xmlpassthru.xpl" -OutPort @{"result" = $outputFileName}
     #     Test-Path $outputFileName | Should -Be $true        
     #     [xml]$xmlOutput = Get-Content $outputFileName -Raw
     #     $xmlInput.OuterXml | Should -Be $xmlOutput.OuterXml
@@ -460,7 +460,7 @@ Describe 'XmlCalabash Specific Tests' {
     It 'Should handle XML Calabash specific options' {
         [xml]$xmlInput1 = "<?xml version='1.0'?><root><message>Doc1</message></root>"
         [xml]$xmlInput2 = "<?xml version='1.0'?><root><message>Doc2</message></root>"            
-        $result = Transform-PXXml -PackageResolution @{TargetComposition = "pester-tests" } `
+        $result = Invoke-PXXml -PackageResolution @{TargetComposition = "pester-tests" } `
             -Processor "xmlcalabash" `
             -Pipeline "$PSScriptRoot/test_data/xmlseqpassthru.xpl" `
             -InPort @{ source = @($xmlInput1, $xmlInput2) } 
@@ -470,7 +470,7 @@ Describe 'XmlCalabash Specific Tests' {
     }
 }
 
-Describe 'Transform-PXXml parameter handling' {
+Describe 'Invoke-PXXml parameter handling' {
     BeforeAll {
         Import-Module "$PSScriptRoot/powerxml.psm1" -Force -DisableNameChecking
     }
@@ -478,7 +478,7 @@ Describe 'Transform-PXXml parameter handling' {
 
     It 'Should accept a custom sbomPath via PackageResolution and run pipeline' {
         $customSbom = "$PSScriptRoot/test_data/sbom.xml"
-        $result = Transform-PXXml `
+        $result = Invoke-PXXml `
             -PackageResolution @{SbomPath = $customSbom; targetComposition = 'pester-tests' } `
             -Processor 'xmlcalabash' `
             -Pipeline "$PSScriptRoot/test_data/helloWorld.xpl"
@@ -516,7 +516,7 @@ Describe 'Transform-PXXml parameter handling' {
         $tempSbom = Join-Path $TestDrive 'auto-first-sbom.xml'
         Set-Content -Path $tempSbom -Value $sbomContent -Encoding UTF8
 
-        $result = Transform-PXXml `
+        $result = Invoke-PXXml `
             -PackageResolution @{SbomPath = $tempSbom } `
             -Processor 'xmlcalabash' `
             -Pipeline "$PSScriptRoot/test_data/helloWorld.xpl"
@@ -561,7 +561,7 @@ Describe 'XML Calabash configuration' {
     It 'Preserves a caller-supplied classpath unchanged' {
         $classPath = 'C:/tools/caller.jar;C:/tools/*'
 
-        Transform-PXXml -Processor xmlcalabash -ClassPath $classPath -Step p:identity
+        Invoke-PXXml -Processor xmlcalabash -ClassPath $classPath -Step p:identity
 
         $global:CalabashArgs[0] | Should -Be '-cp'
         $global:CalabashArgs[1] | Should -Be $classPath
@@ -570,7 +570,7 @@ Describe 'XML Calabash configuration' {
     }
 
     It 'Adds managed classpath directories only once' {
-        Transform-PXXml -Processor xmlcalabash -Step p:identity
+        Invoke-PXXml -Processor xmlcalabash -Step p:identity
 
         $delimiter = if ($IsLinux -or $IsMacOS) { ':' } else { ';' }
         $expected = "$global:CalabashTestPath/*$delimiter$delimiter$global:CalabashTestPath/lib/*$delimiter$global:CalabashTestPath/extra/*"
@@ -590,7 +590,7 @@ Describe 'XML Calabash configuration' {
         $parameters = if ($Manual) { @{ ClassPath = 'caller.jar' } } else { @{} }
         Mock New-TemporaryFile -ModuleName powerxml { throw 'Unexpected generated configuration' }
 
-        Transform-PXXml -Processor xmlcalabash -Step p:identity -Configuration $configPath @parameters
+        Invoke-PXXml -Processor xmlcalabash -Step p:identity -Configuration $configPath @parameters
 
         @($global:CalabashArgs | Where-Object { $_ -like '--configuration:*' }).Count | Should -Be 1
         $global:CalabashArgs | Should -Contain "--configuration:`"$configPath`""
@@ -605,7 +605,7 @@ Describe 'XML Calabash configuration' {
         $parameters = if ($Manual) { @{ ClassPath = 'caller.jar' } } else { @{} }
         $config = @{ mimetype = @{ '@content-type' = 'application/custom'; '@extensions' = 'custom' } }
 
-        Transform-PXXml -Processor xmlcalabash -Step p:identity -Configuration $config @parameters
+        Invoke-PXXml -Processor xmlcalabash -Step p:identity -Configuration $config @parameters
 
         $configArgs = @($global:CalabashArgs | Where-Object { $_ -like '--configuration:*' })
         $configArgs.Count | Should -Be 1
@@ -621,13 +621,13 @@ Describe 'XML Calabash configuration' {
     It 'Does not generate configuration for a manual classpath without explicit configuration' {
         Mock New-TemporaryFile -ModuleName powerxml { throw 'Unexpected generated configuration' }
 
-        Transform-PXXml -Processor xmlcalabash -ClassPath 'caller.jar' -Step p:identity
+        Invoke-PXXml -Processor xmlcalabash -ClassPath 'caller.jar' -Step p:identity
 
         @($global:CalabashArgs | Where-Object { $_ -like '--configuration:*' }).Count | Should -Be 0
     }
 
     It 'Does not inject default mimetypes into explicit manual-classpath configuration' {
-        Transform-PXXml -Processor xmlcalabash -ClassPath 'caller.jar' -Step p:identity -Configuration @{}
+        Invoke-PXXml -Processor xmlcalabash -ClassPath 'caller.jar' -Step p:identity -Configuration @{}
 
         $configArg = $global:CalabashArgs | Where-Object { $_ -like '--configuration:*' }
         $configPath = $configArg.Substring('--configuration:'.Length).Trim('"')
@@ -636,7 +636,7 @@ Describe 'XML Calabash configuration' {
     }
 
     It 'Preserves the default mimetype configuration for a managed classpath' {
-        Transform-PXXml -Processor xmlcalabash -Step p:identity
+        Invoke-PXXml -Processor xmlcalabash -Step p:identity
 
         $configArg = $global:CalabashArgs | Where-Object { $_ -like '--configuration:*' }
         $configPath = $configArg.Substring('--configuration:'.Length).Trim('"')
@@ -666,49 +666,49 @@ Describe 'Direct step execution' {
         @{Name = "morganaxproc"; EngineName = "MorganaXProc-IIIse" }
     ) {
         It "$($_.Name) - Should run p:identity directly" {
-            $result = Transform-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name -Step "p:identity" -InPort @{ source = "$PSScriptRoot/test_data/order.xml" }
+            $result = Invoke-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name -Step "p:identity" -InPort @{ source = "$PSScriptRoot/test_data/order.xml" }
             ([xml]$result).order.id | Should -BeExactly "ORD-001"
         }
 
         It "$($_.Name) - Should run a step with a single-value InPort" {
-            $result = Transform-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name -Step "p:identity" -InPort "$PSScriptRoot/test_data/order.xml"
+            $result = Invoke-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name -Step "p:identity" -InPort "$PSScriptRoot/test_data/order.xml"
             ([xml]$result).order.id | Should -BeExactly "ORD-001"
         }
 
         It "$($_.Name) - Should run p:xinclude directly" {
-            $result = Transform-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name -Step "p:xinclude" -InPort @{ source = "$PSScriptRoot/test_data/xinclude-host.xml" }
+            $result = Invoke-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name -Step "p:xinclude" -InPort @{ source = "$PSScriptRoot/test_data/xinclude-host.xml" }
             $result | Should -BeLike "*Included content here*"
         }
 
         It "$($_.Name) - Should write step output to a file via outPort" {
             $outputFileName = "$TestDrive/step_output.xml"
-            Transform-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name -Step "p:identity" -InPort @{ source = "$PSScriptRoot/test_data/order.xml" } -OutPort @{ result = $outputFileName }
+            Invoke-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name -Step "p:identity" -InPort @{ source = "$PSScriptRoot/test_data/order.xml" } -OutPort @{ result = $outputFileName }
             Test-Path $outputFileName | Should -Be $true
             (Get-Content $outputFileName -Raw) | Should -BeLike "*ORD-001*"
         }
     }
 
     It "xmlcalabash - Should run p:xslt directly with a stylesheet port" {
-        $result = Transform-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor "xmlcalabash" -Step "p:xslt" -InPort @{ source = "$PSScriptRoot/test_data/order.xml"; stylesheet = "$PSScriptRoot/test_data/order-total.xsl" }
+        $result = Invoke-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor "xmlcalabash" -Step "p:xslt" -InPort @{ source = "$PSScriptRoot/test_data/order.xml"; stylesheet = "$PSScriptRoot/test_data/order-total.xsl" }
         ([xml]$result).DocumentElement.Name | Should -BeExactly "order-summary"
         ([xml]$result)."order-summary".id | Should -BeExactly "ORD-001"
     }
 
     It "xmlcalabash - Should default unprefixed step names to the p: namespace" {
-        $result = Transform-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor "xmlcalabash" -Step "identity" -InPort @{ source = "$PSScriptRoot/test_data/order.xml" }
+        $result = Invoke-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor "xmlcalabash" -Step "identity" -InPort @{ source = "$PSScriptRoot/test_data/order.xml" }
         ([xml]$result).order.id | Should -BeExactly "ORD-001"
     }
 
     It "Should throw when -Step is used with -Processing xslt" {
-        { Transform-PXXml -Processing "xslt" -Processor "dotnet" -Step "p:xslt" -InPort "$PSScriptRoot/test_data/order.xml" } | Should -Throw "*only supported for XProc*"
+        { Invoke-PXXml -Processing "xslt" -Processor "dotnet" -Step "p:xslt" -InPort "$PSScriptRoot/test_data/order.xml" } | Should -Throw "*only supported for XProc*"
     }
 
     It "Should throw when both -Step and -Pipeline are supplied" {
-        { Transform-PXXml -Processor "xmlcalabash" -Step "p:identity" -Pipeline "$PSScriptRoot/test_data/helloWorld.xpl" } | Should -Throw
+        { Invoke-PXXml -Processor "xmlcalabash" -Step "p:identity" -Pipeline "$PSScriptRoot/test_data/helloWorld.xpl" } | Should -Throw
     }
 
     It "Should throw for step prefixes that are not bound to a namespace" {
-        { Transform-PXXml -Processor "xmlcalabash" -Step "cx:dtd-validator" -InPort @{ source = "$PSScriptRoot/test_data/order.xml" } } | Should -Throw "*not bound*"
+        { Invoke-PXXml -Processor "xmlcalabash" -Step "cx:dtd-validator" -InPort @{ source = "$PSScriptRoot/test_data/order.xml" } } | Should -Throw "*not bound*"
     }
 
     It "Should accept a registered extension prefix" {
@@ -720,7 +720,7 @@ Describe 'Direct step execution' {
             return "ok"
         }
 
-        Transform-PXXml -Processor "xmlcalabash" -Step "ex:mystep"
+        Invoke-PXXml -Processor "xmlcalabash" -Step "ex:mystep"
 
         $global:CapturedStep | Should -Be "ex:mystep"
         Unregister-PXNamespace -Prefix "ex"
@@ -747,7 +747,7 @@ Describe 'Direct step execution' {
             InPort = @{ source = $source; stylesheet = $stylesheet }
             OutPort = @{ result = (Join-Path $TestDrive "out.xml") }
         }
-        Transform-PXXml @transformParams
+        Invoke-PXXml @transformParams
 
         $global:CapturedShell | Should -BeLike "*<p:xslt*"
         $global:CapturedShell | Should -BeLike "*<p:input port=`"source`" primary=`"true`"*"
@@ -770,7 +770,7 @@ Describe 'Direct step execution' {
         }
         $options = @{ href = 'input.xml?name="quoted"&other=1'; 'ex:mode' = 'custom' }
 
-        Transform-PXXml -Processor "morganaxproc" -ClassPath "fake.jar" -Step "p:load" `
+        Invoke-PXXml -Processor "morganaxproc" -ClassPath "fake.jar" -Step "p:load" `
             -Options $options -Namespace @{ ex = "http://example.com/options" }
 
         [xml]$shell = $global:CapturedShell
@@ -801,19 +801,19 @@ Describe 'Input resolution' {
     ) {
         It "$($_.Name) - Should accept a file URI as InPort source" {
             $orderFileUri = "file:///" + (("$PSScriptRoot/test_data/order.xml") -replace "\\", "/")
-            $result = Transform-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name -Step "p:identity" -InPort @{ source = $orderFileUri }
+            $result = Invoke-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name -Step "p:identity" -InPort @{ source = $orderFileUri }
             ([xml]$result).order.id | Should -BeExactly "ORD-001"
         }
 
         It "$($_.Name) - Should accept a file URI as Pipeline" {
             $pipelineFileUri = "file:///" + (("$PSScriptRoot/test_data/helloWorld.xpl") -replace "\\", "/")
-            $result = Transform-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name -Pipeline $pipelineFileUri
+            $result = Invoke-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name -Pipeline $pipelineFileUri
             $result | Should -BeLike "*Hello, World!"
         }
     }
 
     It "xmlcalabash - Should accept an http URI as InPort source" {
-        $result = Transform-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor "xmlcalabash" -Step "p:identity" -InPort @{ source = "https://www.w3.org/2001/xml.xsd" }
+        $result = Invoke-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor "xmlcalabash" -Step "p:identity" -InPort @{ source = "https://www.w3.org/2001/xml.xsd" }
         $first = @($result) | Select-Object -First 1
         $content = if ($first -is [System.Xml.XmlDocument]) { $first.OuterXml } else { [string]$first }
         $content | Should -BeLike "*schema*"
@@ -821,13 +821,13 @@ Describe 'Input resolution' {
 
     Context "Missing input fail-fast" {
         It "Should throw a clear error for a missing InPort file" {
-            { Transform-PXXml -Processing "xslt" -Processor "phoenixml" `
+            { Invoke-PXXml -Processing "xslt" -Processor "phoenixml" `
                     -Pipeline "$PSScriptRoot/test_data/identity.xsl" `
                     -InPort @{ source = "./test_data/does-not-exist.xml" } } | Should -Throw "*does not match an existing file*"
         }
 
         It "Should throw a clear error for a missing Pipeline file" {
-            { Transform-PXXml -Processor "xmlcalabash" -ClassPath "fake-cp" `
+            { Invoke-PXXml -Processor "xmlcalabash" -ClassPath "fake-cp" `
                     -Pipeline "$PSScriptRoot/test_data/no-such-pipeline.xpl" } | Should -Throw "*does not match an existing file*"
         }
 
@@ -837,7 +837,7 @@ Describe 'Input resolution' {
                 $global:CapturedInPort = $InPort
                 return "ok"
             }
-            Transform-PXXml -Processor "xmlcalabash" -ClassPath "fake-cp" `
+            Invoke-PXXml -Processor "xmlcalabash" -ClassPath "fake-cp" `
                 -Pipeline "$PSScriptRoot/test_data/helloWorld.xpl" `
                 -InPort @{ source = "https://example.com/doc.xml" }
             $global:CapturedInPort["source"] | Should -Be "https://example.com/doc.xml"
@@ -849,7 +849,7 @@ Describe 'Input resolution' {
                 $global:CapturedInPort = $InPort
                 return "ok"
             }
-            Transform-PXXml -Processor "xmlcalabash" -ClassPath "fake-cp" `
+            Invoke-PXXml -Processor "xmlcalabash" -ClassPath "fake-cp" `
                 -Pipeline "$PSScriptRoot/test_data/helloWorld.xpl" `
                 -InPort @{ source = "plain text content" }
             $global:CapturedInPort["source"] | Should -Be "plain text content"
@@ -899,28 +899,28 @@ Describe 'Input resolution' {
         }
 
         It 'Should resolve nuget purls via the filename qualifier (recursive search)' {
-            $result = Transform-PXXml -Processing "xslt" -Processor "dotnet" `
+            $result = Invoke-PXXml -Processing "xslt" -Processor "dotnet" `
                 -Pipeline "pkg:nuget/FakePkg@1.0?filename=transform.xsl" `
                 -InPort "pkg:nuget/FakePkg@1.0?filename=input.xml"
             $result | Should -BeLike "*purl-resolved*"
         }
 
         It 'Should resolve maven purls via the filename qualifier' {
-            $result = Transform-PXXml -Processing "xslt" -Processor "dotnet" `
+            $result = Invoke-PXXml -Processing "xslt" -Processor "dotnet" `
                 -Pipeline "pkg:maven/org.fake/fake-artifact@1.0?filename=transform.xsl" `
                 -InPort "pkg:nuget/FakePkg@1.0?filename=input.xml"
             $result | Should -BeLike "*purl-resolved*"
         }
 
         It 'Should resolve a purl via the #subpath' {
-            $result = Transform-PXXml -Processing "xslt" -Processor "dotnet" `
+            $result = Invoke-PXXml -Processing "xslt" -Processor "dotnet" `
                 -Pipeline "pkg:nuget/FakePkg@1.0#deep/transform.xsl" `
                 -InPort "pkg:nuget/FakePkg@1.0?filename=input.xml"
             $result | Should -BeLike "*purl-resolved*"
         }
 
         It 'Should throw when the file is not found in the package' {
-            { Transform-PXXml -Processing "xslt" -Processor "dotnet" `
+            { Invoke-PXXml -Processing "xslt" -Processor "dotnet" `
                     -Pipeline "pkg:nuget/FakePkg@1.0?filename=nothere.xsl" `
                     -InPort "pkg:nuget/FakePkg@1.0?filename=input.xml" } | Should -Throw "*not found*"
         }
@@ -928,13 +928,13 @@ Describe 'Input resolution' {
         It 'Should throw when the filename is ambiguous' {
             Set-Content -Path (Join-Path $global:PurlRepo "FakePkg-1.0\twin.xsl") -Value "twin"
             Set-Content -Path (Join-Path $global:PurlRepo "FakePkg-1.0\deep\twin.xsl") -Value "twin"
-            { Transform-PXXml -Processing "xslt" -Processor "dotnet" `
+            { Invoke-PXXml -Processing "xslt" -Processor "dotnet" `
                     -Pipeline "pkg:nuget/FakePkg@1.0?filename=twin.xsl" `
                     -InPort "pkg:nuget/FakePkg@1.0?filename=input.xml" } | Should -Throw "*ambiguous*"
         }
 
         It 'Should throw when a directory package has no file selector' {
-            { Transform-PXXml -Processing "xslt" -Processor "dotnet" `
+            { Invoke-PXXml -Processing "xslt" -Processor "dotnet" `
                     -Pipeline "pkg:nuget/FakePkg@1.0" `
                     -InPort "pkg:nuget/FakePkg@1.0?filename=input.xml" } | Should -Throw "*resolves to a directory*"
         }
@@ -942,7 +942,7 @@ Describe 'Input resolution' {
 
     Context "PURL inputs (live, cached)" {
         It 'Should run a pipeline from a real package via purl' {
-            $result = Transform-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor "xmlcalabash" `
+            $result = Invoke-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor "xmlcalabash" `
                 -Pipeline "pkg:codeberg/xmlcalabash/xmlcalabash3@3.0.40?filename=xmlcalabash-3.0.40.zip#helloWorld.xpl"
             $result | Should -BeLike "*Share and enjoy*"
         }
@@ -990,7 +990,7 @@ Describe 'Manual classpath' {
                     ) -join $separator
                 }
 
-                $result = Transform-PXXml -Processor $_.Name -ClassPath $cp -Step "p:identity" -InPort @{ source = "$PSScriptRoot/test_data/order.xml" }
+                $result = Invoke-PXXml -Processor $_.Name -ClassPath $cp -Step "p:identity" -InPort @{ source = "$PSScriptRoot/test_data/order.xml" }
 
                 $resultText = (@($result) | ForEach-Object { if ($_ -is [System.Xml.XmlDocument]) { $_.OuterXml } else { [string]$_ } }) -join " "
                 $resultText | Should -BeLike "*ORD-001*"
@@ -1018,7 +1018,7 @@ Describe 'Manual classpath' {
         $userConfig = Join-Path $TestDrive "manual-morgana-config.xml"
         Set-Content -Path $userConfig -Value '<?xml version="1.0" encoding="UTF-8"?><morgana-config xmlns="http://www.xml-project.com/morganaxproc"/>'
 
-        $result = Transform-PXXml -Processor "morganaxproc" -ClassPath $cp -Configuration $userConfig `
+        $result = Invoke-PXXml -Processor "morganaxproc" -ClassPath $cp -Configuration $userConfig `
             -Step "p:identity" -InPort @{ source = "$PSScriptRoot/test_data/order.xml" }
 
         $resultText = (@($result) | ForEach-Object { if ($_ -is [System.Xml.XmlDocument]) { $_.OuterXml } else { [string]$_ } }) -join " "
@@ -1026,7 +1026,7 @@ Describe 'Manual classpath' {
     }
 
     It 'Should throw when -ClassPath is used with -Processing xslt' {
-        { Transform-PXXml -Processing "xslt" -Processor "dotnet" -Step "p:xslt" -InPort "$PSScriptRoot/test_data/order.xml" -ClassPath "foo" } | Should -Throw "*only supported for XProc*"
+        { Invoke-PXXml -Processing "xslt" -Processor "dotnet" -Step "p:xslt" -InPort "$PSScriptRoot/test_data/order.xml" -ClassPath "foo" } | Should -Throw "*only supported for XProc*"
     }
 
     It 'Should skip composition resolution when -ClassPath is given' {
@@ -1038,7 +1038,7 @@ Describe 'Manual classpath' {
             return "ok"
         }
 
-        Transform-PXXml -Processor "xmlcalabash" -ClassPath "C:/some/jars/*" -Pipeline "$PSScriptRoot/test_data/helloWorld.xpl"
+        Invoke-PXXml -Processor "xmlcalabash" -ClassPath "C:/some/jars/*" -Pipeline "$PSScriptRoot/test_data/helloWorld.xpl"
 
         @($global:CapturedPaths).Count | Should -Be 0
         $global:CapturedClassPath | Should -Be "C:/some/jars/*"
@@ -1071,7 +1071,7 @@ Describe 'Multipart MIME' {
                 @{ Port = "stylesheet"; ContentType = "application/xml"; Content = ([xml](Get-Content $script:RoutedXsl -Raw)) }
             ) | Out-Null
 
-            $result = Transform-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name `
+            $result = Invoke-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name `
                 -Step "p:xslt" -InPort @{ source = $mimePath }
 
             $resultText = (@($result) | ForEach-Object { if ($_ -is [System.Xml.XmlDocument]) { $_.OuterXml } else { [string]$_ } }) -join " "
@@ -1086,7 +1086,7 @@ Describe 'Multipart MIME' {
                 @{ ContentType = "application/xml"; Content = "<root><message>SeqMime2</message></root>" }
             ) | Out-Null
 
-            $result = Transform-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name `
+            $result = Invoke-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name `
                 -Pipeline "$PSScriptRoot/test_data/xmlseqpassthru.xpl" -InPort @{ source = $mimePath }
 
             @($result).Count | Should -Be 2
@@ -1097,7 +1097,7 @@ Describe 'Multipart MIME' {
 
         It "$($_.Name) - Should write all outputs to a multiplex file with X-Port headers" {
             $mimeOut = Join-Path $TestDrive "out.mime"
-            $result = Transform-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name `
+            $result = Invoke-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name `
                 -Step "p:xslt" `
                 -InPort @{ source = "$PSScriptRoot/test_data/order.xml"; stylesheet = $script:RoutedXsl } `
                 -MultiplexOutput $mimeOut
@@ -1107,7 +1107,7 @@ Describe 'Multipart MIME' {
             Test-Path $mimeOut | Should -Be $true
             $message = Get-Content -Path $mimeOut -Raw
             $boundary = (($message -split "`n" | Select-Object -First 1).Trim()).Substring(2)
-            $parts = @(Parse-PXMimeMultipart -MimeString $message -Boundary $boundary)
+            $parts = @(ConvertFrom-PXMimeMultipart -MimeString $message -Boundary $boundary)
             $parts.Count | Should -Be 1
             $parts[0].Headers["X-Port"] | Should -Be "result"
             $parts[0].Content | Should -BeLike "*routed*"
@@ -1115,12 +1115,12 @@ Describe 'Multipart MIME' {
 
         It "$($_.Name) - Should round-trip a multiplex file back as input" {
             $mimeOut = Join-Path $TestDrive "roundtrip.mime"
-            Transform-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name `
+            Invoke-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name `
                 -Step "p:xslt" `
                 -InPort @{ source = "$PSScriptRoot/test_data/order.xml"; stylesheet = $script:RoutedXsl } `
                 -MultiplexOutput $mimeOut | Out-Null
 
-            $result = Transform-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name `
+            $result = Invoke-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name `
                 -Pipeline "$PSScriptRoot/test_data/resultpassthru.xpl" -InPort @{ result = $mimeOut }
 
             $result | Should -BeLike "*routed*"
@@ -1128,7 +1128,7 @@ Describe 'Multipart MIME' {
     }
 
     It 'Should throw when -MultiplexOutput is used with -Processing xslt' {
-        { Transform-PXXml -Processing "xslt" -Processor "dotnet" -Step "p:xslt" -InPort "$PSScriptRoot/test_data/order.xml" -MultiplexOutput "out.mime" } | Should -Throw "*only supported for XProc*"
+        { Invoke-PXXml -Processing "xslt" -Processor "dotnet" -Step "p:xslt" -InPort "$PSScriptRoot/test_data/order.xml" -MultiplexOutput "out.mime" } | Should -Throw "*only supported for XProc*"
     }
 }
 
@@ -1180,7 +1180,7 @@ Describe 'Multiplex output collection' {
                 $parameters.MultiplexOutput = $mimePath
             }
 
-            $result = @(Transform-PXXml @parameters)
+            $result = @(Invoke-PXXml @parameters)
             $expectedCount = [int]$EmitStdout + (3 * [int]$Collect)
             $result.Count | Should -Be $expectedCount
             if ($EmitStdout) {
@@ -1195,7 +1195,7 @@ Describe 'Multiplex output collection' {
             if ($Multiplex) {
                 $message = Get-Content -Path $mimePath -Raw
                 $boundary = (($message -split "`n")[0].Trim()).Substring(2)
-                $parts = @(Parse-PXMimeMultipart -MimeString $message -Boundary $boundary)
+                $parts = @(ConvertFrom-PXMimeMultipart -MimeString $message -Boundary $boundary)
                 $parts.Count | Should -Be (3 + [int]$EmitStdout)
                 foreach ($part in $parts) {
                     $part.Headers['Content-Type'] | Should -Be 'application/xml'
@@ -1261,12 +1261,12 @@ Describe 'Morgana configuration' {
     }
 
     It "morganaxproc - Should run XSLT 3.0 with the auto-injected config" {
-        $result = Transform-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor "morganaxproc" -Step "p:xslt" -InPort @{ source = "$PSScriptRoot/test_data/order.xml"; stylesheet = $xslt30 }
+        $result = Invoke-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor "morganaxproc" -Step "p:xslt" -InPort @{ source = "$PSScriptRoot/test_data/order.xml"; stylesheet = $xslt30 }
         $result | Should -BeLike "*auto-config*"
     }
 
     It "morganaxproc - Should let a -Configuration hashtable override auto-detection" {
-        { Transform-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor "morganaxproc" -Step "p:xslt" -InPort @{ source = "$PSScriptRoot/test_data/order.xml"; stylesheet = $xslt30 } -Configuration @{ "xslt-connector" = "Saxon10" } } | Should -Throw "*failed with exit code*"
+        { Invoke-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor "morganaxproc" -Step "p:xslt" -InPort @{ source = "$PSScriptRoot/test_data/order.xml"; stylesheet = $xslt30 } -Configuration @{ "xslt-connector" = "Saxon10" } } | Should -Throw "*failed with exit code*"
     }
 
     It "morganaxproc - Should pass a configuration file path through unchanged" {
@@ -1278,7 +1278,7 @@ Describe 'Morgana configuration' {
             return "ok"
         }
 
-        Transform-PXXml -Processor "morganaxproc" -Pipeline "$PSScriptRoot/test_data/helloWorld.xpl" -Configuration $userConfig
+        Invoke-PXXml -Processor "morganaxproc" -Pipeline "$PSScriptRoot/test_data/helloWorld.xpl" -Configuration $userConfig
 
         $global:CapturedConfig | Should -Be $userConfig
         Test-Path $userConfig | Should -Be $true
@@ -1302,7 +1302,7 @@ Describe 'Processor failure handling' {
 				Pipeline = "$PSScriptRoot/test_data/helloWorld.xpl"
 				MergeOutput = $true
 			}
-			$result = Transform-PXXml @transformParams
+			$result = Invoke-PXXml @transformParams
 			$result | Should -BeLike "*Hello, World!*"
 			$ErrorActionPreference | Should -BeExactly "Stop"
 		}
@@ -1316,18 +1316,18 @@ Describe 'Processor failure handling' {
 				OptionExpressions = @{ value = "(" }
 				MergeOutput = $true
 			}
-			{ Transform-PXXml @transformParams } | Should -Throw "*failed with exit code*"
+			{ Invoke-PXXml @transformParams } | Should -Throw "*failed with exit code*"
 			$ErrorActionPreference | Should -BeExactly "Stop"
 		}
 
         It "$($_.Name) - Should throw when the pipeline is invalid" {
             $badPipeline = Join-Path $TestDrive "bad-port.xpl"
             Set-Content -Path $badPipeline -Value "<?xml version=`"1.0`" encoding=`"UTF-8`"?><p:declare-step xmlns:p=`"http://www.w3.org/ns/xproc`" name=`"pipeline`" version=`"3.0`"><p:identity><p:with-input port=`"nope`"/></p:identity></p:declare-step>"
-            { Transform-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name -Pipeline $badPipeline } | Should -Throw "*failed with exit code*"
+            { Invoke-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name -Pipeline $badPipeline } | Should -Throw "*failed with exit code*"
         }
 
         It "$($_.Name) - Should throw when the step does not exist" {
-            { Transform-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name -Step "p:nonexistent-step" -InPort @{ source = "$PSScriptRoot/test_data/order.xml" } } | Should -Throw "*failed with exit code*"
+            { Invoke-PXXml -PackageResolution @{TargetComposition = "pester-tests" } -Processor $_.Name -Step "p:nonexistent-step" -InPort @{ source = "$PSScriptRoot/test_data/order.xml" } } | Should -Throw "*failed with exit code*"
         }
     }
 }
@@ -1377,7 +1377,7 @@ Describe 'Composition registry' {
         Register-PXComposition -Name "default-comp" -TargetComposition "pester-tests"
         Select-PXComposition -Name "default-comp"
 
-        $result = Transform-PXXml -Processor "xmlcalabash" -Pipeline "$PSScriptRoot/test_data/helloWorld.xpl"
+        $result = Invoke-PXXml -Processor "xmlcalabash" -Pipeline "$PSScriptRoot/test_data/helloWorld.xpl"
         $result | Should -BeLike "*Hello, World!*"
 
         $entry = Get-PXComposition -Name "default-comp"
@@ -1391,7 +1391,7 @@ Describe 'Composition registry' {
         New-Item -ItemType Directory -Path $emptyRepo | Out-Null
         $env:polyglotpm = $emptyRepo
         try {
-            $result2 = Transform-PXXml -Processor "xmlcalabash" -Pipeline "$PSScriptRoot/test_data/helloWorld.xpl"
+            $result2 = Invoke-PXXml -Processor "xmlcalabash" -Pipeline "$PSScriptRoot/test_data/helloWorld.xpl"
             $result2 | Should -BeLike "*Hello, World!*"
             (Get-ChildItem $emptyRepo | Measure-Object).Count | Should -Be 0
         }
@@ -1404,7 +1404,7 @@ Describe 'Composition registry' {
         Register-PXComposition -Name "bogus-default" -TargetComposition "no-such-composition"
         Select-PXComposition -Name "bogus-default"
 
-        $result = Transform-PXXml -Processor "xmlcalabash" -Pipeline "$PSScriptRoot/test_data/helloWorld.xpl" -PackageResolution @{TargetComposition = "pester-tests" }
+        $result = Invoke-PXXml -Processor "xmlcalabash" -Pipeline "$PSScriptRoot/test_data/helloWorld.xpl" -PackageResolution @{TargetComposition = "pester-tests" }
         $result | Should -BeLike "*Hello, World!*"
     }
 
@@ -1474,7 +1474,7 @@ Describe 'Namespace registry' {
             return "ok"
         }
 
-        Transform-PXXml `
+        Invoke-PXXml `
             -Processor "xmlcalabash" `
             -Pipeline "$PSScriptRoot/test_data/helloWorld.xpl" `
             -Namespace @{ both = "http://example.com/param-both"; paramOnly = "http://example.com/param-only" }
@@ -1496,7 +1496,7 @@ Describe 'Namespace registry' {
             return "ok"
         }
 
-        Transform-PXXml `
+        Invoke-PXXml `
             -Processor "morganaxproc" `
             -Pipeline "$PSScriptRoot/test_data/helloWorld.xpl"
 
@@ -1523,7 +1523,7 @@ Describe 'Pipeline input records' {
 
 		It "Should run once per record for XML strings" {
 			$params = $script:PipelineParams
-			$result = @("<one/>", "<two/>", "<three/>") | Transform-PXXml @params
+			$result = @("<one/>", "<two/>", "<three/>") | Invoke-PXXml @params
 			$text = $result -join "`n"
 			$text | Should -Match "<one"
 			$text | Should -Match "<two"
@@ -1533,19 +1533,19 @@ Describe 'Pipeline input records' {
 		It "Should run once per record for XML objects" {
 			$params = $script:PipelineParams
 			$docs = @([xml]"<alpha/>", [xml]"<beta/>")
-			$text = ($docs | Transform-PXXml @params) -join "`n"
+			$text = ($docs | Invoke-PXXml @params) -join "`n"
 			$text | Should -Match "<alpha"
 			$text | Should -Match "<beta"
 		}
 
 		It "Should process a single record" {
 			$params = $script:PipelineParams
-			(("<only/>" | Transform-PXXml @params) -join "`n") | Should -Match "<only"
+			(("<only/>" | Invoke-PXXml @params) -join "`n") | Should -Match "<only"
 		}
 
 		It "Should not run the processor for zero records" {
 			$params = $script:PipelineParams
-			@() | Transform-PXXml @params | Should -BeNullOrEmpty
+			@() | Invoke-PXXml @params | Should -BeNullOrEmpty
 		}
 	}
 
@@ -1556,7 +1556,7 @@ Describe 'Pipeline input records' {
 				Processor = "dotnet"
 				Pipeline = "$PSScriptRoot/test_data/identity.xsl"
 			}
-			$text = (@("<one/>", "<two/>") | Transform-PXXml @params) -join "`n"
+			$text = (@("<one/>", "<two/>") | Invoke-PXXml @params) -join "`n"
 			$text | Should -Match "<one"
 			$text | Should -Match "<two"
 		}
@@ -1581,7 +1581,7 @@ Describe 'Multipart input decoding' {
 				Pipeline = "$PSScriptRoot/test_data/xmlpassthru.xpl"
 				InPort = @{ source = $mimePath }
 			}
-			$text = (Transform-PXXml @params) -join "`n"
+			$text = (Invoke-PXXml @params) -join "`n"
 			$text | Should -Match "<root>hi</root>"
 		}
 	}

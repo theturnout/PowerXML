@@ -21,7 +21,7 @@ The target encoding to use when writing the XML content to a temporary file. Def
 .NOTES
 Any XML input will be rewritten to a temporary file with the given extension and encoding, and the path to that file will be returned. Non-XML input (e.g. a file path or URI) is returned as-is. A path-like string that matches no existing file throws: passing it through unchanged would make the processor treat the path text as document content, surfacing later as a confusing XML parse error.
 Standalone callers own returned generated paths and must remove them after use.
-Transform-PXXml supplies an ownership list and removes generated files per record,
+Invoke-PXXml supplies an ownership list and removes generated files per record,
 including on failure. Existing paths and package-cache artifacts are never owned.
 #>
 function Resolve-PXXmlInput {
@@ -249,11 +249,11 @@ function Get-PXPrimaryPort {
     return $fallback
 }
 # Session-scoped namespace registry, populated by Register-PXNamespace and merged
-# into Transform-PXXml invocations (explicit -Namespace entries take precedence)
+# into Invoke-PXXml invocations (explicit -Namespace entries take precedence)
 $script:NamespaceRegistry = @{}
 
 # Session-scoped composition registry, populated by Register-PXComposition (#12).
-# Transform-PXXml uses the selected default composition when no -PackageResolution
+# Invoke-PXXml uses the selected default composition when no -PackageResolution
 # is given, and caches resolved paths so the PolyglotPM engine runs once per
 # composition instead of on every call
 $script:PXCompositionRegistry = @{}
@@ -264,7 +264,7 @@ $script:PXPDefaultComposition = $null
 Registers a named software composition for the session.
 .DESCRIPTION
 Stores the composition's resolution settings under a session-scoped name for use
-by Transform-PXXml (via Select-PXComposition). The composition is resolved
+by Invoke-PXXml (via Select-PXComposition). The composition is resolved
 through PolyglotPM on first use and the resolved paths are cached for subsequent
 calls. Re-register to refresh a cached composition (relevant with -GetLatest).
 .PARAMETER Name
@@ -375,7 +375,7 @@ function Get-PXComposition {
 .SYNOPSIS
 Selects the default software composition for the session.
 .DESCRIPTION
-Sets the registered composition used by Transform-PXXml when no -PackageResolution
+Sets the registered composition used by Invoke-PXXml when no -PackageResolution
 is given. Explicit -PackageResolution entries always take precedence.
 .PARAMETER Name
 The registered composition to select.
@@ -396,7 +396,7 @@ function Select-PXComposition {
 .SYNOPSIS
 Registers a namespace prefix for the session.
 .DESCRIPTION
-Adds a prefix-to-URI mapping to the session-scoped registry. Transform-PXXml merges the registry with its -Namespace parameter (explicit parameter entries take precedence) when invoking XProc processors.
+Adds a prefix-to-URI mapping to the session-scoped registry. Invoke-PXXml merges the registry with its -Namespace parameter (explicit parameter entries take precedence) when invoking XProc processors.
 .PARAMETER Prefix
 The namespace prefix, e.g. "pre" for use with namespaced options like "pre:opt".
 .PARAMETER Uri
@@ -530,7 +530,7 @@ writes a MIME file without suppressing standard output. XSLT emits a string
 unless OutPort writes the result to a file, in which case it emits no value.
 Use an array subexpression to preserve zero, one, or multiple output values.
 #>
-function Transform-PXXml {
+function Invoke-PXXml {
     [CmdletBinding(DefaultParameterSetName = "Pipeline")]
     param(
         [Parameter(ValueFromPipeline = $true)]
@@ -709,7 +709,7 @@ function Transform-PXXml {
                 }
             }
             if ($isMime) {
-                foreach ($mimePart in @(Parse-PXMimeMultipart -MimeString $mimeString -Boundary $boundary)) {
+                foreach ($mimePart in @(ConvertFrom-PXMimeMultipart -MimeString $mimeString -Boundary $boundary)) {
                     $partPort = if ($mimePart.Headers["X-Port"]) { $mimePart.Headers["X-Port"] } else { $key }
                     $contentType = $mimePart.Headers["Content-Type"]
                     $mediaType = if ($contentType) { ($contentType -split ';', 2)[0].Trim() } else { '' }

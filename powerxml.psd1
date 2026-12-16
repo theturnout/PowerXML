@@ -66,10 +66,10 @@
 
     # Functions to export from this module, for best performance, do not use wildcards and do not delete the entry, use an empty array if there are no functions to export.
     FunctionsToExport = @(
-        'Transform-PXXml',
+        'Invoke-PXXml',
         'Get-PXClassPath',
         'Get-PXMultiXmlDocuments',
-        'Parse-PXMimeMultipart',
+        'ConvertFrom-PXMimeMultipart',
         'ConvertTo-PXNativeType',
         'ConvertTo-PXMimeMultipart',
         'Register-PXNamespace',

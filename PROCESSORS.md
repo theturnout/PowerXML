@@ -4,7 +4,7 @@ PowerXML currently supports `XslCompiledTransform` (XSLT 1.0), MSXML 6.0 (XSLT 1
 
 ## Access Methods
 
-Every processor is reached through `Transform-PXXml`. The `-Processing` parameter selects the technology (`xslt` or `xproc`), the `-Processor` parameter selects the engine, and additional libraries are resolved automatically by PolyglotPM where noted. For example, XSLT processing gives access to .NET engines, while XProc processing gives access to Java engines.
+Every processor is reached through `Invoke-PXXml`. The `-Processing` parameter selects the technology (`xslt` or `xproc`), the `-Processor` parameter selects the engine, and additional libraries are resolved automatically by PolyglotPM where noted. For example, XSLT processing gives access to .NET engines, while XProc processing gives access to Java engines.
 
 Examples assume PowerXML is imported from the repository root with
 `Import-Module ./powerxml.psd1 -Force`. XProc requires Java 17 or newer on
@@ -65,7 +65,7 @@ The two engines are not strictly interchangeable — they track different NineML
 Explicit `-Configuration` entries always win over the auto-detected defaults:
 
 ```powershell
-Transform-PXXml `
+Invoke-PXXml `
     -Processor "morganaxproc" `
     -PackageResolution @{ TargetComposition = "oscal" } `
     -Pipeline "./test_data/ixml.xpl" `

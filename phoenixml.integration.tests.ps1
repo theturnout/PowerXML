@@ -26,11 +26,11 @@ $arguments = @{
 	Options = @{ greeting = "Real engine"; name = "Phoenixml" }
 	PackageResolution = @{ ValidateSbom = $true }
 }
-$result = Transform-PXXml @arguments
+$result = Invoke-PXXml @arguments
 Set-Content -LiteralPath $ResultFile -Value $result -ErrorAction Stop
 $arguments.OutPort = @{ result = $OutputFile }
 $arguments.Options = @{ greeting = "File result"; name = "Phoenixml" }
-$null = Transform-PXXml @arguments
+$null = Invoke-PXXml @arguments
 if ([PhoenixmlDb.Xslt.XsltTransformer].Assembly.GetName().Version -ne [version]"2.9.0.0") {
 	throw "The integration test did not load the pinned PhoenixmlDb.Xslt 2.9.0 engine."
 }

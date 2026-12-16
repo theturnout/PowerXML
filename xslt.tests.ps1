@@ -30,7 +30,7 @@ Describe 'Processor and parameter compatibility contract' {
         }
 
         {
-            Transform-PXXml -Processing xproc -Processor dotnet -Pipeline "$PSScriptRoot/test_data/helloWorld.xpl"
+            Invoke-PXXml -Processing xproc -Processor dotnet -Pipeline "$PSScriptRoot/test_data/helloWorld.xpl"
         } | Should -Throw "*not supported for XProc processing*"
 
         Should -Invoke Copy-SoftwareComposition -ModuleName powerxml -Times 0
@@ -38,7 +38,7 @@ Describe 'Processor and parameter compatibility contract' {
 
     It 'rejects XProc processors for XSLT before resolving the stylesheet' {
         {
-            Transform-PXXml -Processing xslt -Processor xmlcalabash -Pipeline "$PSScriptRoot/missing.xsl"
+            Invoke-PXXml -Processing xslt -Processor xmlcalabash -Pipeline "$PSScriptRoot/missing.xsl"
         } | Should -Throw "*not supported for XSLT processing*"
     }
 
@@ -59,7 +59,7 @@ Describe 'Processor and parameter compatibility contract' {
         }
         $parameters[$_.Name] = $_.Value
 
-        { Transform-PXXml @parameters } | Should -Throw "*-$($_.Name) is only supported for XProc processing*"
+        { Invoke-PXXml @parameters } | Should -Throw "*-$($_.Name) is only supported for XProc processing*"
     }
 
     It 'rejects package resolution for non-Phoenixml XSLT' {
@@ -71,11 +71,11 @@ Describe 'Processor and parameter compatibility contract' {
             PackageResolution = @{}
         }
 
-        { Transform-PXXml @parameters } | Should -Throw "*-PackageResolution is only supported for XProc processing and the Phoenixml XSLT processor*"
+        { Invoke-PXXml @parameters } | Should -Throw "*-PackageResolution is only supported for XProc processing and the Phoenixml XSLT processor*"
     }
 }
 
-Describe 'Transform-PXXml XSLT Processing' {
+Describe 'Invoke-PXXml XSLT Processing' {
     BeforeAll {
         Import-Module "$PSScriptRoot/powerxml.psm1" -Force -DisableNameChecking
     }
@@ -94,7 +94,7 @@ Describe 'Transform-PXXml XSLT Processing' {
             [xml]$xmlInput = "<?xml version='1.0'?><root><message>Hello, World!</message></root>"
             $xmlInput.Save($inputFile)
             
-            $result = Transform-PXXml `
+            $result = Invoke-PXXml `
                 -Processing "xslt" `
                 -Processor $_.Name `
                 -Pipeline "$PSScriptRoot/test_data/identity.xsl" `
@@ -114,7 +114,7 @@ Describe 'Transform-PXXml XSLT Processing' {
             [xml]$xmlInput = "<?xml version='1.0'?><root><data>Test Data</data></root>"
             $xmlInput.Save($inputFile)
             
-            Transform-PXXml `
+            Invoke-PXXml `
                 -Processing "xslt" `
                 -Processor $_.Name `
                 -Pipeline "$PSScriptRoot/test_data/identity.xsl" `
@@ -135,7 +135,7 @@ Describe 'Transform-PXXml XSLT Processing' {
             [xml]$xmlInput = "<?xml version='1.0'?><root/>"
             $xmlInput.Save($inputFile)
             
-            $result = Transform-PXXml `
+            $result = Invoke-PXXml `
                 -Processing "xslt" `
                 -Processor $_.Name `
                 -Pipeline "$PSScriptRoot/test_data/hello.xsl" `
@@ -154,7 +154,7 @@ Describe 'Transform-PXXml XSLT Processing' {
             [xml]$xmlInput = "<?xml version='1.0'?><root/>"
             $xmlInput.Save($inputFile)
             
-            $result = Transform-PXXml `
+            $result = Invoke-PXXml `
                 -Processing "xslt" `
                 -Processor $_.Name `
                 -Pipeline "$PSScriptRoot/test_data/hello.xsl" `
@@ -170,7 +170,7 @@ Describe 'Transform-PXXml XSLT Processing' {
             }
             [xml]$xmlInput = "<?xml version='1.0'?><root><item>Object Test</item></root>"
             
-            $result = Transform-PXXml `
+            $result = Invoke-PXXml `
                 -Processing "xslt" `
                 -Processor $_.Name `
                 -Pipeline "$PSScriptRoot/test_data/identity.xsl" `
@@ -190,7 +190,7 @@ Describe 'Transform-PXXml XSLT Processing' {
             
             $xslString = Get-Content "$PSScriptRoot/test_data/identity.xsl" -Raw
             
-            $result = Transform-PXXml `
+            $result = Invoke-PXXml `
                 -Processing "xslt" `
                 -Processor $_.Name `
                 -Pipeline $xslString `
@@ -209,7 +209,7 @@ Describe 'Transform-PXXml XSLT Processing' {
             [xml]$xmlInput = "<?xml version='1.0'?><root><data>DefaultPort XSLT</data></root>"
             $xmlInput.Save($inputFile)
             
-            $result = Transform-PXXml `
+            $result = Invoke-PXXml `
                 -Processing "xslt" `
                 -Processor $_.Name `
                 -Pipeline "$PSScriptRoot/test_data/identity.xsl" `
@@ -247,7 +247,7 @@ Describe 'Transform-PXXml XSLT Processing' {
             [xml]$xmlInput = "<?xml version='1.0'?><root><message>Hello, Altova!</message></root>"
             $xmlInput.Save($inputFile)
             
-            $result = Transform-PXXml `
+            $result = Invoke-PXXml `
                 -Processing "xslt" `
                 -Processor "altova" `
                 -Pipeline "$PSScriptRoot/test_data/identity.xsl" `
@@ -268,7 +268,7 @@ Describe 'Transform-PXXml XSLT Processing' {
             [xml]$xmlInput = "<?xml version='1.0'?><root><data>Altova File Test</data></root>"
             $xmlInput.Save($inputFile)
             
-            Transform-PXXml `
+            Invoke-PXXml `
                 -Processing "xslt" `
                 -Processor "altova" `
                 -Pipeline "$PSScriptRoot/test_data/identity.xsl" `
@@ -290,7 +290,7 @@ Describe 'Transform-PXXml XSLT Processing' {
             [xml]$xmlInput = "<?xml version='1.0'?><root/>"
             $xmlInput.Save($inputFile)
             
-            $result = Transform-PXXml `
+            $result = Invoke-PXXml `
                 -Processing "xslt" `
                 -Processor "altova" `
                 -Pipeline "$PSScriptRoot/test_data/hello.xsl" `
@@ -309,7 +309,7 @@ Describe 'Transform-PXXml XSLT Processing' {
             [xml]$xmlInput = "<?xml version='1.0'?><root/>"
             $xmlInput.Save($inputFile)
             
-            $result = Transform-PXXml `
+            $result = Invoke-PXXml `
                 -Processing "xslt" `
                 -Processor "altova" `
                 -Pipeline "$PSScriptRoot/test_data/hello.xsl" `
@@ -348,7 +348,7 @@ Describe 'Transform-PXXml XSLT Processing' {
 "@
             [System.IO.File]::WriteAllText($inputFile, $orderXml, [System.Text.Encoding]::UTF8)
             
-            $result = Transform-PXXml `
+            $result = Invoke-PXXml `
                 -Processing "xslt" `
                 -Processor "altova" `
                 -Pipeline "$PSScriptRoot/test_data/order-total.xsl" `
@@ -387,7 +387,7 @@ Describe 'Transform-PXXml XSLT Processing' {
             [System.IO.File]::WriteAllText($inputFile, $invalidOrderXml, [System.Text.Encoding]::UTF8)
             
             # Should throw because XML doesn't validate against the imported schema
-            { Transform-PXXml `
+            { Invoke-PXXml `
                     -Processing "xslt" `
                     -Processor "altova" `
                     -Pipeline "$PSScriptRoot/test_data/order-total.xsl" `
@@ -417,7 +417,7 @@ Describe 'Transform-PXXml XSLT Processing' {
         #"@
         #            [System.IO.File]::WriteAllText($inputFile, $productXml, [System.Text.Encoding]::UTF8)
         #            
-        #            $result = Transform-PXXml `
+        #            $result = Invoke-PXXml `
         #                -Processing "xslt" `
         #                -Processor "altova" `
         #                -Pipeline "$PSScriptRoot/test_data/product-invoice.xsl" `
@@ -457,7 +457,7 @@ Describe 'Transform-PXXml XSLT Processing' {
         #        [xml]$xmlInput = "<?xml version='1.0'?><root/>"
         #        $xmlInput.Save($inputFile)
         #        
-        #        { Transform-PXXml `
+        #        { Invoke-PXXml `
         #                -Processing "xslt" `
         #                -Processor "altova" `
         #                -Pipeline "$PSScriptRoot/test_data/identity.xsl" `
@@ -480,7 +480,7 @@ Describe 'Transform-PXXml XSLT Processing' {
             [xml]$xmlInput = "<?xml version='1.0'?><root><message>Hello, xsltproc!</message></root>"
             $xmlInput.Save($inputFile)
             
-            $result = Transform-PXXml `
+            $result = Invoke-PXXml `
                 -Processing "xslt" `
                 -Processor "xsltproc" `
                 -Pipeline "$PSScriptRoot/test_data/identity.xsl" `
@@ -500,7 +500,7 @@ Describe 'Transform-PXXml XSLT Processing' {
             [xml]$xmlInput = "<?xml version='1.0'?><root><data>xsltproc File Test</data></root>"
             $xmlInput.Save($inputFile)
             
-            Transform-PXXml `
+            Invoke-PXXml `
                 -Processing "xslt" `
                 -Processor "xsltproc" `
                 -Pipeline "$PSScriptRoot/test_data/identity.xsl" `
@@ -521,7 +521,7 @@ Describe 'Transform-PXXml XSLT Processing' {
             [xml]$xmlInput = "<?xml version='1.0'?><root/>"
             $xmlInput.Save($inputFile)
             
-            $result = Transform-PXXml `
+            $result = Invoke-PXXml `
                 -Processing "xslt" `
                 -Processor "xsltproc" `
                 -Pipeline "$PSScriptRoot/test_data/hello.xsl" `
@@ -540,7 +540,7 @@ Describe 'Transform-PXXml XSLT Processing' {
             [xml]$xmlInput = "<?xml version='1.0'?><root/>"
             $xmlInput.Save($inputFile)
             
-            $result = Transform-PXXml `
+            $result = Invoke-PXXml `
                 -Processing "xslt" `
                 -Processor "xsltproc" `
                 -Pipeline "$PSScriptRoot/test_data/hello.xsl" `
@@ -556,7 +556,7 @@ Describe 'Transform-PXXml XSLT Processing' {
             }
             [xml]$xmlInput = "<?xml version='1.0'?><root><item>Object Test</item></root>"
             
-            $result = Transform-PXXml `
+            $result = Invoke-PXXml `
                 -Processing "xslt" `
                 -Processor "xsltproc" `
                 -Pipeline "$PSScriptRoot/test_data/identity.xsl" `
@@ -576,7 +576,7 @@ Describe 'Transform-PXXml XSLT Processing' {
             
             $xslString = Get-Content "$PSScriptRoot/test_data/identity.xsl" -Raw
             
-            $result = Transform-PXXml `
+            $result = Invoke-PXXml `
                 -Processing "xslt" `
                 -Processor "xsltproc" `
                 -Pipeline $xslString `
@@ -640,7 +640,7 @@ namespace PhoenixmlDb.Xslt {
             [xml]$xmlInput = "<?xml version='1.0'?><root><message>Hello, Phoenixml!</message></root>"
             $xmlInput.Save($inputFile)
             
-            $result = Transform-PXXml `
+            $result = Invoke-PXXml `
                 -Processing "xslt" `
                 -Processor "phoenixml" `
                 -Pipeline "$PSScriptRoot/test_data/identity.xsl" `
@@ -664,7 +664,7 @@ namespace PhoenixmlDb.Xslt {
             [xml]$xmlInput = "<?xml version='1.0'?><root><data>Phoenixml File Test</data></root>"
             $xmlInput.Save($inputFile)
             
-            Transform-PXXml `
+            Invoke-PXXml `
                 -Processing "xslt" `
                 -Processor "phoenixml" `
                 -Pipeline "$PSScriptRoot/test_data/identity.xsl" `
@@ -691,7 +691,7 @@ namespace PhoenixmlDb.Xslt {
             # Mock transformer doesn't evaluate the stylesheet, so output won't
             # reflect parameter substitution. Verify the full code path
             # (SetParameter calls, TransformAsync) completes without error.
-            { Transform-PXXml `
+            { Invoke-PXXml `
                     -Processing "xslt" `
                     -Processor "phoenixml" `
                     -Pipeline "$PSScriptRoot/test_data/hello.xsl" `
@@ -723,7 +723,7 @@ namespace PhoenixmlDb.Xslt {
             [xml]$xmlInput = "<?xml version='1.0'?><root/>"
             $xmlInput.Save($inputFile)
             
-            { Transform-PXXml `
+            { Invoke-PXXml `
                     -Processing "xslt" `
                     -Processor "phoenixml" `
                     -Pipeline "$PSScriptRoot/test_data/identity.xsl" `
@@ -748,7 +748,7 @@ namespace PhoenixmlDb.Xslt {
             [xml]$xmlInput = "<?xml version='1.0'?><root><message>Default SBOM</message></root>"
             $xmlInput.Save($inputFile)
 
-            $result = Transform-PXXml `
+            $result = Invoke-PXXml `
                 -Processing "xslt" `
                 -Processor "phoenixml" `
                 -Pipeline "$PSScriptRoot/test_data/identity.xsl" `
@@ -770,7 +770,7 @@ namespace PhoenixmlDb.Xslt {
         #     [xml]$xmlInput = "<?xml version='1.0'?><root/>"
         #     $xmlInput.Save($inputFile)
         #     
-        #     { Transform-PXXml `
+        #     { Invoke-PXXml `
         #             -Processing "xslt" `
         #             -Processor "unsupported" `
         #             -Pipeline "$PSScriptRoot/test_data/identity.xsl" `
@@ -778,7 +778,7 @@ namespace PhoenixmlDb.Xslt {
         # }
         
         It "Should throw error when no input XML provided" {
-            { Transform-PXXml `
+            { Invoke-PXXml `
                     -Processing "xslt" `
                     -Processor "dotnet" `
                     -Pipeline "$PSScriptRoot/test_data/identity.xsl" } | Should -Throw "*requires input XML*"
@@ -806,7 +806,7 @@ Describe '.NET XSLT output settings' {
 				InPort = $xmlFile
 			}
 			if ($OutFile) { $params.OutPort = $OutFile }
-			Transform-PXXml @params
+			Invoke-PXXml @params
 		}
 	}
 

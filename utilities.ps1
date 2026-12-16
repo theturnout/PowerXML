@@ -6,7 +6,7 @@
     Accepts a string containing a MIME multipart message and a boundary string.
     Returns an array of hashtables with keys: Headers, Content.
 #>
-function Parse-PXMimeMultipart {
+function ConvertFrom-PXMimeMultipart {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)]
@@ -98,7 +98,7 @@ function Parse-PXMimeMultipart {
     }
     
     # Output each part individually for proper pipeline support
-    # This allows: Parse-PXMimeMultipart | ConvertTo-PXNativeType | ForEach-Object {...}
+    # This allows: ConvertFrom-PXMimeMultipart | ConvertTo-PXNativeType | ForEach-Object {...}
     foreach ($part in $parts) {
         Write-Output $part
     }
@@ -107,7 +107,7 @@ function Parse-PXMimeMultipart {
 .SYNOPSIS
     Builds a MIME multipart message from document parts.
 .DESCRIPTION
-    Produces the same multipart/mixed format that Parse-PXMimeMultipart reads:
+    Produces the same multipart/mixed format that ConvertFrom-PXMimeMultipart reads:
     a generated boundary, a Content-Type header per part, and an X-Port header
     naming the port the part belongs to (so the message can be routed back to
     ports as input). XML documents and XML strings use application/xml content
@@ -363,7 +363,7 @@ function Get-PXMimePartText {
     - text/plain, text/html, text/* -> [string]
     - Unknown types are wrapped in a PowerXML.MimeContent object
 .PARAMETER MimePart
-    A hashtable containing Headers and Content keys, as returned by Parse-PXMimeMultipart.
+    A hashtable containing Headers and Content keys, as returned by ConvertFrom-PXMimeMultipart.
 .OUTPUTS
     The converted native type, or a PowerXML.MimeContent wrapper for unknown types.
 #>

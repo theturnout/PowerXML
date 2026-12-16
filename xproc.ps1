@@ -68,7 +68,7 @@ function Get-PXMultiXmlDocuments {
     $output = if ($firstLine -match '^--(.+)') {
         # Multipart MIME output
         $boundary = $matches[1] -replace '--$', ''
-        $parts = Parse-PXMimeMultipart -MimeString $StdOut -Boundary $boundary
+        $parts = ConvertFrom-PXMimeMultipart -MimeString $StdOut -Boundary $boundary
         foreach ($part in $parts) {
             ConvertTo-PXNativeType -MimePart $part
         }

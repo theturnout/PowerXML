@@ -12,7 +12,7 @@ image label such as `ubuntu-latest` changes target.
 
 ## Processor runtimes
 
-`Transform-PXXml` selects the engine with `-Processing` and `-Processor`.
+`Invoke-PXXml` selects the engine with `-Processing` and `-Processor`.
 XProc looks up `java` on `PATH` and does not consult `JAVA_HOME`.
 
 | Processor | ID | Runtime the host must provide |

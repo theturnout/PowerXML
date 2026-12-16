@@ -69,7 +69,7 @@ Describe "Phoenixml processor invocation" {
 			InPort = "$PSScriptRoot\test_data\order.xml"
 		}
 
-		{ Transform-PXXml @arguments } | Should -Throw "*Resolver prerequisite missing*"
+		{ Invoke-PXXml @arguments } | Should -Throw "*Resolver prerequisite missing*"
 		Should -Invoke Copy-SoftwareComposition -ModuleName powerxml -Times 0
 	}
 }

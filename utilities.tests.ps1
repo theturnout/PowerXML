@@ -7,10 +7,10 @@ Remove-Module powerxml -ErrorAction SilentlyContinue
 Import-Module "$PSScriptRoot/powerxml.psm1" -Force
 
 # Confirm function is loaded
-if (-not (Get-Command Parse-PXMimeMultipart -ErrorAction SilentlyContinue)) {
-    throw "Parse-PXMimeMultipart function not loaded from PowerXML module"
+if (-not (Get-Command ConvertFrom-PXMimeMultipart -ErrorAction SilentlyContinue)) {
+    throw "ConvertFrom-PXMimeMultipart function not loaded from PowerXML module"
 }
-Describe "Parse-PXMimeMultipart" {
+Describe "ConvertFrom-PXMimeMultipart" {
     It "parses a simple multipart message with two parts" {
         $boundary = "myboundary"
         $mime = @"
@@ -24,7 +24,7 @@ Content-Type: text/html
 <html><body>Hi</body></html>
 --myboundary--
 "@
-        $result = Parse-PXMimeMultipart -MimeString $mime -Boundary $boundary
+        $result = ConvertFrom-PXMimeMultipart -MimeString $mime -Boundary $boundary
         $result.Count | Should -Be 2
         $result[0].Headers["Content-Type"] | Should -Be "text/plain"
         $result[0].Content | Should -Be "Hello World"
@@ -40,7 +40,7 @@ Content-Type: text/html
 Just content
 --b--
 "@
-        $result = @(Parse-PXMimeMultipart -MimeString $mime -Boundary $boundary)
+        $result = @(ConvertFrom-PXMimeMultipart -MimeString $mime -Boundary $boundary)
         $result.Count | Should -Be 1
         $result[0].Headers.Count | Should -Be 0
         $result[0].Content | Should -Be "Just content"
@@ -56,7 +56,7 @@ X-Custom:  value
 {"foo": "bar"}
 --test--
 "@
-        $result = @(Parse-PXMimeMultipart -MimeString $mime -Boundary $boundary)
+        $result = @(ConvertFrom-PXMimeMultipart -MimeString $mime -Boundary $boundary)
         $result.Count | Should -Be 1
         $result[0].Headers["Content-Type"] | Should -Be "application/json"
         $result[0].Headers["X-Custom"] | Should -Be "value"
@@ -181,7 +181,7 @@ Dotless i: ı.
 
 --B52044cd8-6960-4acf-98ab-81d69f2aa824:91c0a06a-2398-4e55-ac68-797f0e1cf3b4--
 "@
-        $parts = Parse-PXMimeMultipart -MimeString $mime -Boundary $boundary
+        $parts = ConvertFrom-PXMimeMultipart -MimeString $mime -Boundary $boundary
         $parts.Count | Should -Be 3
 
         # Convert each part
@@ -212,13 +212,13 @@ Dotless i: ı.
 
 # MIME Torture Test Suite based on Ryan Finnie's MIME Torture Test v1.0
 Describe "ConvertTo-PXMimeMultipart" {
-    It "Should round-trip through Parse-PXMimeMultipart" {
+    It "Should round-trip through ConvertFrom-PXMimeMultipart" {
         $message = ConvertTo-PXMimeMultipart -Parts @(
             @{ Port = "source"; Content = "<a>1</a>" },
             @{ Port = "stylesheet"; Content = ([xml]"<b>2</b>") }
         )
         $boundary = (($message -split "`n" | Select-Object -First 1).Trim()).Substring(2)
-        $parts = @(Parse-PXMimeMultipart -MimeString $message -Boundary $boundary)
+        $parts = @(ConvertFrom-PXMimeMultipart -MimeString $message -Boundary $boundary)
 
         $parts.Count | Should -Be 2
         $parts[0].Headers["X-Port"] | Should -Be "source"
@@ -242,7 +242,7 @@ Describe "ConvertTo-PXMimeMultipart" {
             @{ Port = 'result'; Content = $Content; ContentType = $ContentType }
         )
         $boundary = (($message -split "`n")[0].Trim()).Substring(2)
-        $parts = @(Parse-PXMimeMultipart -MimeString $message -Boundary $boundary)
+        $parts = @(ConvertFrom-PXMimeMultipart -MimeString $message -Boundary $boundary)
         $parts[0].Headers['Content-Type'] | Should -Be $Expected
         $parts[0].Content | Should -Be $Content
         if ($Expected -eq 'application/xml') {
@@ -264,7 +264,7 @@ Describe "ConvertTo-PXMimeMultipart" {
         }
         $message = ConvertTo-PXMimeMultipart -Parts @(@{ Port = 'result'; Content = $native })
         $boundary = (($message -split "`n")[0]).Substring(2)
-        $parts = @(Parse-PXMimeMultipart -MimeString $message -Boundary $boundary)
+        $parts = @(ConvertFrom-PXMimeMultipart -MimeString $message -Boundary $boundary)
 
         $parts[0].Headers['Content-Type'] | Should -Be 'application/json'
         $parts[0].Content | Should -Be $Json
@@ -281,7 +281,7 @@ Describe "ConvertTo-PXMimeMultipart" {
         $native = ConvertTo-PXNativeType -MimePart @{ Headers = $headers; Content = $Content }
         $message = ConvertTo-PXMimeMultipart -Parts @(@{ Port = 'binary'; Content = $native })
         $boundary = (($message -split "`n")[0]).Substring(2)
-        $parts = @(Parse-PXMimeMultipart -MimeString $message -Boundary $boundary)
+        $parts = @(ConvertFrom-PXMimeMultipart -MimeString $message -Boundary $boundary)
 
         $parts[0].Headers['Content-Type'] | Should -Be $ContentType
         $parts[0].Headers['Content-Transfer-Encoding'] | Should -Be $Encoding
@@ -297,7 +297,7 @@ Describe "ConvertTo-PXMimeMultipart" {
         $native.BinaryContent = [byte[]]@(0, 1, 2, 255)
         $message = ConvertTo-PXMimeMultipart -Parts @(@{ Port = 'result'; Content = $native })
         $boundary = (($message -split "`n")[0]).Substring(2)
-        $parts = @(Parse-PXMimeMultipart -MimeString $message -Boundary $boundary)
+        $parts = @(ConvertFrom-PXMimeMultipart -MimeString $message -Boundary $boundary)
 
         $parts[0].Headers['Content-Type'] | Should -Be 'image/png'
         $parts[0].Headers['Content-Transfer-Encoding'] | Should -Be 'base64'
@@ -316,13 +316,13 @@ Describe "ConvertTo-PXMimeMultipart" {
         Test-Path $mimePath | Should -Be $true
         $message = Get-Content -Path $mimePath -Raw
         $boundary = (($message -split "`n" | Select-Object -First 1).Trim()).Substring(2)
-        $parts = @(Parse-PXMimeMultipart -MimeString $message -Boundary $boundary)
+        $parts = @(ConvertFrom-PXMimeMultipart -MimeString $message -Boundary $boundary)
         $parts[0].Headers["X-Port"] | Should -Be "result"
         $parts[0].Content | Should -Be "<r>text</r>"
     }
 }
 
-Describe "MIME Torture Test - Parse-PXMimeMultipart" {
+Describe "MIME Torture Test - ConvertFrom-PXMimeMultipart" {
     BeforeAll {
         $script:tortureTestPath = "$PSScriptRoot/test_data/rf-mime-torture-test-1.0.mbox.txt"
         $script:tortureTestContent = Get-Content $tortureTestPath -Raw
@@ -330,13 +330,13 @@ Describe "MIME Torture Test - Parse-PXMimeMultipart" {
     }
 
     It "parses boundary with special characters (=-prefix)" {
-        $parts = Parse-PXMimeMultipart -MimeString $tortureTestContent -Boundary $mainBoundary
+        $parts = ConvertFrom-PXMimeMultipart -MimeString $tortureTestContent -Boundary $mainBoundary
         $parts | Should -Not -BeNullOrEmpty
         $parts.Count | Should -Be 11
     }
 
     It "correctly identifies Content-Type for all top-level parts" {
-        $parts = Parse-PXMimeMultipart -MimeString $tortureTestContent -Boundary $mainBoundary
+        $parts = ConvertFrom-PXMimeMultipart -MimeString $tortureTestContent -Boundary $mainBoundary
         
         # Part 0: text/plain intro
         $parts[0].Headers['Content-Type'] | Should -BeLike 'text/plain*'
@@ -348,7 +348,7 @@ Describe "MIME Torture Test - Parse-PXMimeMultipart" {
     }
 
     It "parses Content-Disposition header" {
-        $parts = Parse-PXMimeMultipart -MimeString $tortureTestContent -Boundary $mainBoundary
+        $parts = ConvertFrom-PXMimeMultipart -MimeString $tortureTestContent -Boundary $mainBoundary
         
         # All parts have Content-Disposition: inline
         for ($i = 1; $i -lt $parts.Count; $i++) {
@@ -357,28 +357,28 @@ Describe "MIME Torture Test - Parse-PXMimeMultipart" {
     }
 
     It "parses Content-Description header" {
-        $parts = Parse-PXMimeMultipart -MimeString $tortureTestContent -Boundary $mainBoundary
+        $parts = ConvertFrom-PXMimeMultipart -MimeString $tortureTestContent -Boundary $mainBoundary
         
         # Part 1 has Futurama quote
         $parts[1].Headers['Content-Description'] | Should -Be "I'll be whatever I wanna do. --Fry"
     }
 
     It "handles folded (multi-line) headers" {
-        $parts = Parse-PXMimeMultipart -MimeString $tortureTestContent -Boundary $mainBoundary
+        $parts = ConvertFrom-PXMimeMultipart -MimeString $tortureTestContent -Boundary $mainBoundary
         
         # Part 9 has a folded Content-Description header
         $parts[9].Headers['Content-Description'] | Should -BeLike '*spirit is willing*bruised*Zapp*'
     }
 
     It "preserves content of text/plain intro part" {
-        $parts = Parse-PXMimeMultipart -MimeString $tortureTestContent -Boundary $mainBoundary
+        $parts = ConvertFrom-PXMimeMultipart -MimeString $tortureTestContent -Boundary $mainBoundary
         
         $parts[0].Content | Should -BeLike '*Welcome to Ryan Finnie*MIME torture test*'
         $parts[0].Content | Should -BeLike '*Futurama quotes*'
     }
 
     It "preserves message/rfc822 content with nested headers" {
-        $parts = Parse-PXMimeMultipart -MimeString $tortureTestContent -Boundary $mainBoundary
+        $parts = ConvertFrom-PXMimeMultipart -MimeString $tortureTestContent -Boundary $mainBoundary
         
         # Part 1 contains a nested message - should have Subject header in content
         $parts[1].Content | Should -BeLike '*Subject: plain jane message*'
@@ -391,7 +391,7 @@ Describe "MIME Torture Test - Nested Multipart Parsing" {
         $script:tortureTestPath = "$PSScriptRoot/test_data/rf-mime-torture-test-1.0.mbox.txt"
         $script:tortureTestContent = Get-Content $tortureTestPath -Raw
         $script:mainBoundary = "=-qYxqvD9rbH0PNeExagh1"
-        $script:topLevelParts = Parse-PXMimeMultipart -MimeString $tortureTestContent -Boundary $mainBoundary
+        $script:topLevelParts = ConvertFrom-PXMimeMultipart -MimeString $tortureTestContent -Boundary $mainBoundary
     }
 
     It "parses nested multipart/mixed (3 layers deep)" {
@@ -403,7 +403,7 @@ Describe "MIME Torture Test - Nested Multipart Parsing" {
         
         # Parse the nested content (skip the rfc822 headers first)
         $nestedBoundary = "=-9Brg7LoMERBrIDtMRose"
-        $nestedParts = Parse-PXMimeMultipart -MimeString $part2Content -Boundary $nestedBoundary
+        $nestedParts = ConvertFrom-PXMimeMultipart -MimeString $part2Content -Boundary $nestedBoundary
         
         $nestedParts.Count | Should -Be 2
         $nestedParts[0].Headers['Content-Type'] | Should -BeLike 'text/plain*'
@@ -412,14 +412,14 @@ Describe "MIME Torture Test - Nested Multipart Parsing" {
 
     It "parses deeply nested message (the original message - 3rd layer)" {
         $part2Content = $topLevelParts[2].Content
-        $nestedParts = Parse-PXMimeMultipart -MimeString $part2Content -Boundary "=-9Brg7LoMERBrIDtMRose"
+        $nestedParts = ConvertFrom-PXMimeMultipart -MimeString $part2Content -Boundary "=-9Brg7LoMERBrIDtMRose"
         
         # The second nested part contains another message/rfc822
         $deeperContent = $nestedParts[1].Content
         $deeperContent | Should -BeLike '*boundary="=-XFYecI7w+0shpolXq8bb"*'
         
         # Parse the deepest layer
-        $deepestParts = Parse-PXMimeMultipart -MimeString $deeperContent -Boundary "=-XFYecI7w+0shpolXq8bb"
+        $deepestParts = ConvertFrom-PXMimeMultipart -MimeString $deeperContent -Boundary "=-XFYecI7w+0shpolXq8bb"
         
         $deepestParts.Count | Should -Be 2
         $deepestParts[0].Content | Should -BeLike '*3rd layer deep*'
@@ -428,9 +428,9 @@ Describe "MIME Torture Test - Nested Multipart Parsing" {
 
     It "handles base64 encoded attachments" {
         $part2Content = $topLevelParts[2].Content
-        $nestedParts = Parse-PXMimeMultipart -MimeString $part2Content -Boundary "=-9Brg7LoMERBrIDtMRose"
+        $nestedParts = ConvertFrom-PXMimeMultipart -MimeString $part2Content -Boundary "=-9Brg7LoMERBrIDtMRose"
         $deeperContent = $nestedParts[1].Content
-        $deepestParts = Parse-PXMimeMultipart -MimeString $deeperContent -Boundary "=-XFYecI7w+0shpolXq8bb"
+        $deepestParts = ConvertFrom-PXMimeMultipart -MimeString $deeperContent -Boundary "=-XFYecI7w+0shpolXq8bb"
         
         # The attachment is base64 encoded gzip
         $deepestParts[1].Headers['Content-Transfer-Encoding'] | Should -Be 'base64'
@@ -443,7 +443,7 @@ Describe "MIME Torture Test - Nested Multipart Parsing" {
         $part6Content = $topLevelParts[6].Content
         $part6Content | Should -BeLike '*boundary="=-ZCKMfHzvHMyK1iBu4kff"*'
         
-        $nestedParts = Parse-PXMimeMultipart -MimeString $part6Content -Boundary "=-ZCKMfHzvHMyK1iBu4kff"
+        $nestedParts = ConvertFrom-PXMimeMultipart -MimeString $part6Content -Boundary "=-ZCKMfHzvHMyK1iBu4kff"
         
         $nestedParts.Count | Should -Be 2
         $nestedParts[0].Headers['Content-Type'] | Should -BeLike 'text/html*'
@@ -457,7 +457,7 @@ Describe "MIME Torture Test - Nested Multipart Parsing" {
         $part9Content = $topLevelParts[9].Content
         $part9Content | Should -BeLike '*multipart/signed*boundary="=-vH3FQO9a8icUn1ROCoAi"*'
         
-        $signedParts = Parse-PXMimeMultipart -MimeString $part9Content -Boundary "=-vH3FQO9a8icUn1ROCoAi"
+        $signedParts = ConvertFrom-PXMimeMultipart -MimeString $part9Content -Boundary "=-vH3FQO9a8icUn1ROCoAi"
         
         $signedParts.Count | Should -Be 2
         $signedParts[0].Headers['Content-Type'] | Should -BeLike 'multipart/mixed*'
@@ -466,7 +466,7 @@ Describe "MIME Torture Test - Nested Multipart Parsing" {
 
     It "handles PGP signature content" {
         $part9Content = $topLevelParts[9].Content
-        $signedParts = Parse-PXMimeMultipart -MimeString $part9Content -Boundary "=-vH3FQO9a8icUn1ROCoAi"
+        $signedParts = ConvertFrom-PXMimeMultipart -MimeString $part9Content -Boundary "=-vH3FQO9a8icUn1ROCoAi"
         
         $signedParts[1].Content | Should -BeLike '*-----BEGIN PGP SIGNATURE-----*'
         $signedParts[1].Content | Should -BeLike '*-----END PGP SIGNATURE-----*'
@@ -477,14 +477,14 @@ Describe "MIME Torture Test - Nested Multipart Parsing" {
         $part10Content = $topLevelParts[10].Content
         $part10Content | Should -BeLike '*boundary="=-tyGlQ9JvB5uvPWzozI+y"*'
         
-        $altParts = Parse-PXMimeMultipart -MimeString $part10Content -Boundary "=-tyGlQ9JvB5uvPWzozI+y"
+        $altParts = ConvertFrom-PXMimeMultipart -MimeString $part10Content -Boundary "=-tyGlQ9JvB5uvPWzozI+y"
         
         $altParts.Count | Should -Be 2
         $altParts[0].Headers['Content-Type'] | Should -BeLike 'text/plain*'
         $altParts[1].Headers['Content-Type'] | Should -BeLike 'multipart/related*'
         
         # Parse the related part
-        $relatedParts = Parse-PXMimeMultipart -MimeString $altParts[1].Content -Boundary "=-bFkxH1S3HVGcxi+o/5jG"
+        $relatedParts = ConvertFrom-PXMimeMultipart -MimeString $altParts[1].Content -Boundary "=-bFkxH1S3HVGcxi+o/5jG"
         
         $relatedParts.Count | Should -Be 2
         $relatedParts[0].Headers['Content-Type'] | Should -BeLike 'text/html*'
@@ -498,7 +498,7 @@ Describe "MIME Torture Test - ConvertTo-PXNativeType" {
         $script:tortureTestPath = "$PSScriptRoot/test_data/rf-mime-torture-test-1.0.mbox.txt"
         $script:tortureTestContent = Get-Content $tortureTestPath -Raw
         $script:mainBoundary = "=-qYxqvD9rbH0PNeExagh1"
-        $script:topLevelParts = Parse-PXMimeMultipart -MimeString $tortureTestContent -Boundary $mainBoundary
+        $script:topLevelParts = ConvertFrom-PXMimeMultipart -MimeString $tortureTestContent -Boundary $mainBoundary
     }
 
     It "converts text/plain intro to string" {
@@ -517,7 +517,7 @@ Describe "MIME Torture Test - ConvertTo-PXNativeType" {
     It "converts nested HTML content to string" {
         # Get HTML from part 6
         $part6Content = $topLevelParts[6].Content
-        $nestedParts = Parse-PXMimeMultipart -MimeString $part6Content -Boundary "=-ZCKMfHzvHMyK1iBu4kff"
+        $nestedParts = ConvertFrom-PXMimeMultipart -MimeString $part6Content -Boundary "=-ZCKMfHzvHMyK1iBu4kff"
         
         $htmlResult = ConvertTo-PXNativeType -MimePart $nestedParts[0]
         $htmlResult | Should -BeOfType [string]
@@ -527,8 +527,8 @@ Describe "MIME Torture Test - ConvertTo-PXNativeType" {
     It "wraps binary image/gif in MimeContent with base64 decoded content" {
         # Get GIF from part 10's nested related part
         $part10Content = $topLevelParts[10].Content
-        $altParts = Parse-PXMimeMultipart -MimeString $part10Content -Boundary "=-tyGlQ9JvB5uvPWzozI+y"
-        $relatedParts = Parse-PXMimeMultipart -MimeString $altParts[1].Content -Boundary "=-bFkxH1S3HVGcxi+o/5jG"
+        $altParts = ConvertFrom-PXMimeMultipart -MimeString $part10Content -Boundary "=-tyGlQ9JvB5uvPWzozI+y"
+        $relatedParts = ConvertFrom-PXMimeMultipart -MimeString $altParts[1].Content -Boundary "=-bFkxH1S3HVGcxi+o/5jG"
         
         $gifResult = ConvertTo-PXNativeType -MimePart $relatedParts[1]
         $gifResult | Should -BeOfType [PowerXML.MimeContent]
@@ -539,7 +539,7 @@ Describe "MIME Torture Test - ConvertTo-PXNativeType" {
 
     It "wraps application/pgp-signature in MimeContent" {
         $part9Content = $topLevelParts[9].Content
-        $signedParts = Parse-PXMimeMultipart -MimeString $part9Content -Boundary "=-vH3FQO9a8icUn1ROCoAi"
+        $signedParts = ConvertFrom-PXMimeMultipart -MimeString $part9Content -Boundary "=-vH3FQO9a8icUn1ROCoAi"
         
         $sigResult = ConvertTo-PXNativeType -MimePart $signedParts[1]
         $sigResult | Should -BeOfType [PowerXML.MimeContent]
@@ -548,7 +548,7 @@ Describe "MIME Torture Test - ConvertTo-PXNativeType" {
 }
 
 Describe "Pipeline Integration" {
-    It "supports full pipeline: Parse-PXMimeMultipart | ConvertTo-PXNativeType | ForEach-Object" {
+    It "supports full pipeline: ConvertFrom-PXMimeMultipart | ConvertTo-PXNativeType | ForEach-Object" {
         $boundary = "testboundary"
         $mime = @"
 --testboundary
@@ -566,7 +566,7 @@ Plain text item
 --testboundary--
 "@
         # Full pipeline: parse -> convert -> transform
-        $results = Parse-PXMimeMultipart -MimeString $mime -Boundary $boundary |
+        $results = ConvertFrom-PXMimeMultipart -MimeString $mime -Boundary $boundary |
             ConvertTo-PXNativeType |
             ForEach-Object {
                 if ($_ -is [string]) {
@@ -609,7 +609,7 @@ Content-Type: application/xml
 --filterboundary--
 "@
         # Pipeline with filtering
-        $activeItems = Parse-PXMimeMultipart -MimeString $mime -Boundary $boundary |
+        $activeItems = ConvertFrom-PXMimeMultipart -MimeString $mime -Boundary $boundary |
             ConvertTo-PXNativeType |
             Where-Object { $_.SelectSingleNode('//status').InnerText -eq 'active' }
         
@@ -621,7 +621,7 @@ Content-Type: application/xml
         $boundary = "=-qYxqvD9rbH0PNeExagh1"
         
         # Get just the Content-Types using pipeline
-        $contentTypes = Parse-PXMimeMultipart -MimeString $content -Boundary $boundary |
+        $contentTypes = ConvertFrom-PXMimeMultipart -MimeString $content -Boundary $boundary |
             ForEach-Object { $_.Headers } |
             ForEach-Object { $_['Content-Type'] }
         
@@ -643,7 +643,7 @@ Describe "MIME payload fidelity" {
 	It "Should preserve leading and trailing whitespace through a round trip" {
 		$message = ConvertTo-PXMimeMultipart -Parts @(@{ Port = "source"; Content = "  padded text  "; ContentType = "text/plain" })
 		$boundary = (($message -split "`n")[0]).Substring(2)
-		$parts = @(Parse-PXMimeMultipart -MimeString $message -Boundary $boundary)
+		$parts = @(ConvertFrom-PXMimeMultipart -MimeString $message -Boundary $boundary)
 		$parts[0].Content | Should -Be "  padded text  "
 	}
 
@@ -653,26 +653,26 @@ Describe "MIME payload fidelity" {
 	) {
 		$body = "line1$NewLine  line2$NewLine"
 		$message = New-Message -Headers "Content-Type: text/plain" -Body $body -NewLine $NewLine
-		$parts = @(Parse-PXMimeMultipart -MimeString $message -Boundary "b")
+		$parts = @(ConvertFrom-PXMimeMultipart -MimeString $message -Boundary "b")
 		$parts[0].Content | Should -Be $body.Substring(0, $body.Length) -Because "only the delimiter's own line break is removed"
 	}
 
 	It "Should return an empty payload for an empty body" {
 		$message = "--b`nContent-Type: text/plain`n`n--b--`n"
-		$parts = @(Parse-PXMimeMultipart -MimeString $message -Boundary "b")
+		$parts = @(ConvertFrom-PXMimeMultipart -MimeString $message -Boundary "b")
 		$parts[0].Content | Should -Be ""
 	}
 
 	It "Should preserve Unicode text" {
 		$message = ConvertTo-PXMimeMultipart -Parts @(@{ Port = "x"; Content = "caf$([char]0xE9) 😸"; ContentType = "text/plain" })
 		$boundary = (($message -split "`n")[0]).Substring(2)
-		$parts = @(Parse-PXMimeMultipart -MimeString $message -Boundary $boundary)
+		$parts = @(ConvertFrom-PXMimeMultipart -MimeString $message -Boundary $boundary)
 		(ConvertTo-PXNativeType -MimePart $parts[0]) | Should -Be "caf$([char]0xE9) 😸"
 	}
 
 	It "Should decode base64 XML before parsing" {
 		$message = New-Message -Headers "Content-Type: application/xml`nContent-Transfer-Encoding: base64" -Body "PHJvb3QvPg=="
-		$parts = @(Parse-PXMimeMultipart -MimeString $message -Boundary "b")
+		$parts = @(ConvertFrom-PXMimeMultipart -MimeString $message -Boundary "b")
 		$native = ConvertTo-PXNativeType -MimePart $parts[0] -WarningAction Stop
 		$native | Should -BeOfType [System.Xml.XmlDocument]
 		$native.DocumentElement.LocalName | Should -Be "root"
