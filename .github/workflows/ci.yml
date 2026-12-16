@@ -129,6 +129,7 @@ jobs:
               Scope = "CurrentUser"
               Repository = "PSGallery"
               Force = $true
+              AllowClobber = $true
               ErrorAction = "Stop"
           }
           Install-Module @resolverParams
