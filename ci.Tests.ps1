@@ -35,6 +35,37 @@ Describe "Exported command verbs" {
 	}
 }
 
+Describe "CI dependency resolver installation" {
+	BeforeAll {
+		$workflow = Get-Content -LiteralPath "$PSScriptRoot\.github\workflows\ci.yml" -Raw
+		$step = "Install pinned Phoenixml dependency resolver"
+		$pattern = "(?ms)^      - name: $([regex]::Escape($step))\r?\n.*?^        run: \|\r?\n(?<Script>(?:^          [^\r\n]*(?:\r?\n|$))+)"
+		if ($workflow -notmatch $pattern) {
+			throw "Cannot locate the '$step' script in the CI workflow."
+		}
+		$script:ResolverInstall = [scriptblock]::Create($Matches.Script)
+	}
+
+	It "allows dependency command collisions while retaining the pinned resolver" {
+		Mock Install-Module {}
+		Mock Import-Module {}
+
+		& $script:ResolverInstall
+
+		Should -Invoke Install-Module -Times 1 -Exactly -ParameterFilter {
+			$Name -eq "AnyPackage.NuGet" -and
+			$RequiredVersion -eq "0.1.0" -and
+			$Scope -eq "CurrentUser" -and
+			$Repository -eq "PSGallery" -and
+			$Force -and $AllowClobber -and $ErrorAction -eq "Stop"
+		}
+		Should -Invoke Import-Module -Times 1 -Exactly -ParameterFilter {
+			$Name -eq "AnyPackage.NuGet" -and
+			$RequiredVersion -eq "0.1.0" -and $ErrorAction -eq "Stop"
+		}
+	}
+}
+
 Describe "Required CI validation" -Skip:($PSVersionTable.PSEdition -eq "Desktop") {
 	BeforeAll {
 		$readParams = @{
