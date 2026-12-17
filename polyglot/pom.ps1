@@ -1,7 +1,3 @@
-﻿# Hashtable to track resolved POMs
-# May not work well now that it's global.
-$resolvedPOMs = @{}
-
 function Get-MavenArtifact {
     param (
         [string]$groupId,
@@ -44,11 +40,39 @@ function Get-MavenArtifact {
     return $pomFile
 }
 
+<#
+.SYNOPSIS
+Resolves the runtime dependency closure of a POM and returns the artifact folders.
+.DESCRIPTION
+Each call walks the POM graph with its own traversal state, so repeated calls
+and separate repositories return complete, independent, deduplicated closures.
+Only direct <dependencies> with explicit versions are followed. Unsupported
+Maven features: parent POM inheritance, dependencyManagement version lookup,
+property interpolation, version ranges, exclusions, and scope mediation
+(test/system/optional dependencies are skipped; everything else is treated as
+runtime). This is not a full Maven resolver.
+#>
 function Resolve-Dependencies {
     param (
         [string]$pomFile,
         [string]$repoUrl,
         [string]$downloadPath
+    )
+
+    $state = @{
+        Visited = [System.Collections.Generic.HashSet[string]]::new()
+        Paths   = [System.Collections.Generic.List[string]]::new()
+    }
+    Resolve-DependenciesCore -pomFile $pomFile -repoUrl $repoUrl -downloadPath $downloadPath -State $state
+    return $state.Paths.ToArray()
+}
+
+function Resolve-DependenciesCore {
+    param (
+        [string]$pomFile,
+        [string]$repoUrl,
+        [string]$downloadPath,
+        [hashtable]$State
     )
 
     [xml]$pomXml = Get-Content -Path $pomFile
@@ -91,26 +115,27 @@ function Resolve-Dependencies {
         
         $depKey = "${depGroupId}:${depArtifactId}:${depVersion}"
 
-        if ($resolvedPOMs.ContainsKey($depKey)) {
+        # Visited is scoped to this resolution; it also breaks cycles
+        if (-not $State.Visited.Add($depKey)) {
             Write-Verbose "Skipping already resolved dependency: $depKey"
             continue
         }
 
-        $resolvedPOMs[$depKey] = $true  # Mark this dependency as resolved
-
         Write-Verbose "Resolving Dependency: ${depGroupId}:${depArtifactId}:${depVersion}"
-        $depPomFile = Get-MavenArtifact -groupId $depGroupId -artifactId $depArtifactId -version $depVersion -repoUrl $repoUrl -downloadPath $downloadPath
-        $paths = @("$downloadPath\$depArtifactId-$depVersion")
-        
-        if ($depPomFile) {
-            $currentPaths = Resolve-Dependencies -pomFile $depPomFile -repoUrl $repoUrl -downloadPath $downloadPath
-            if ($currentPaths) {
-                $paths += $currentPaths
+        try {
+            $depPomFile = Get-MavenArtifact -groupId $depGroupId -artifactId $depArtifactId -version $depVersion -repoUrl $repoUrl -downloadPath $downloadPath
+            $State.Paths.Add("$downloadPath\$depArtifactId-$depVersion")
+
+            if ($depPomFile) {
+                Resolve-DependenciesCore -pomFile $depPomFile -repoUrl $repoUrl -downloadPath $downloadPath -State $State
             }
         }
-        
+        catch {
+            # A failed dependency must not stay marked as resolved
+            [void]$State.Visited.Remove($depKey)
+            throw
+        }
     }
-    return $paths
 }
 
 # function Resolve-Package-Version

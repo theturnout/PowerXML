@@ -1,3 +1,52 @@
+function New-PXTemporaryFile {
+	[CmdletBinding()]
+	param(
+		[string]$Extension = ".xml",
+		[string]$Content = "",
+		[System.Collections.Generic.List[string]]$TemporaryFiles
+	)
+
+	$path = Join-Path -Path ([System.IO.Path]::GetTempPath()) -ChildPath "$([guid]::NewGuid())$Extension"
+	$created = $false
+	try {
+		$fileParams = @{
+			Path = $path
+			ItemType = "File"
+			ErrorAction = "Stop"
+		}
+		$null = New-Item @fileParams
+		$created = $true
+		if ($null -ne $TemporaryFiles) { $TemporaryFiles.Add($path) }
+		[System.IO.File]::WriteAllText($path, $Content, [System.Text.UTF8Encoding]::new($false))
+		return $path
+	}
+	catch {
+		if ($created) { Remove-PXTemporaryFiles -Paths @($path) }
+		throw
+	}
+}
+
+function Remove-PXTemporaryFiles {
+	[CmdletBinding()]
+	param([string[]]$Paths)
+
+	foreach ($path in $Paths) {
+		try {
+			if (Test-Path -LiteralPath $path -PathType Leaf) {
+				$removeParams = @{
+					LiteralPath = $path
+					Force = $true
+					ErrorAction = "Stop"
+				}
+				Remove-Item @removeParams
+			}
+		}
+		catch {
+			Write-Error -Message "Could not remove invocation-owned temporary file '$path': $($_.Exception.Message)" -ErrorAction Continue
+		}
+	}
+}
+
 <#
 .PARAMETER StdOut
 The standard output from the processor, which may contain one or more XML documents, either as a single document, a sequence of documents separated by XmlCalabash-style headers and trailers, or as multipart MIME output.
@@ -19,7 +68,7 @@ function Get-PXMultiXmlDocuments {
     $output = if ($firstLine -match '^--(.+)') {
         # Multipart MIME output
         $boundary = $matches[1] -replace '--$', ''
-        $parts = Parse-PXMimeMultipart -MimeString $StdOut -Boundary $boundary
+        $parts = ConvertFrom-PXMimeMultipart -MimeString $StdOut -Boundary $boundary
         foreach ($part in $parts) {
             ConvertTo-PXNativeType -MimePart $part
         }
@@ -74,7 +123,8 @@ function ConvertTo-PXXmlConfig {
         [Parameter(Mandatory = $true)]
         [string]$Root,
         [Parameter(Mandatory = $true)]
-        [string]$Namespace
+        [string]$Namespace,
+		[System.Collections.Generic.List[string]]$TemporaryFiles
     )
 
     function Escape-XmlText {
@@ -127,9 +177,12 @@ function ConvertTo-PXXmlConfig {
     }
     $lines += "</$Root>"
 
-    $configPath = [System.IO.Path]::ChangeExtension((New-TemporaryFile).FullName, ".xml")
-    [System.IO.File]::WriteAllText($configPath, ($lines -join "`n"), [System.Text.UTF8Encoding]::new($false))
-    return $configPath
+	$fileParams = @{
+		Content = ($lines -join "`n")
+		Extension = ".xml"
+		TemporaryFiles = $TemporaryFiles
+	}
+	return New-PXTemporaryFile @fileParams
 }
 
 <#
@@ -212,7 +265,8 @@ function New-PXStepShell {
         [hashtable]$InPort,
         [hashtable]$OutPort,
         [hashtable]$Options,
-        [hashtable]$OptionExpressions
+        [hashtable]$OptionExpressions,
+		[System.Collections.Generic.List[string]]$TemporaryFiles
     )
     $xprocNamespace = "http://www.w3.org/ns/xproc"
     $stepPrefix, $stepLocal = $Step -split ":", 2
@@ -301,9 +355,12 @@ function New-PXStepShell {
     $shellLines += $stepLines
     $shellLines += "</p:declare-step>"
 
-    $shellPath = [System.IO.Path]::ChangeExtension((New-TemporaryFile).FullName, ".xpl")
-    [System.IO.File]::WriteAllText($shellPath, ($shellLines -join "`n"), [System.Text.UTF8Encoding]::new($false))
-    return $shellPath
+	$fileParams = @{
+		Content = ($shellLines -join "`n")
+		Extension = ".xpl"
+		TemporaryFiles = $TemporaryFiles
+	}
+	return New-PXTemporaryFile @fileParams
 }
 <#
 .SYNOPSIS
@@ -457,6 +514,8 @@ function Invoke-XmlCalabash {
         [switch]$CollectOutput,
         $Configuration
     )
+	$temporaryFiles = [System.Collections.Generic.List[string]]::new()
+	try {
     if ($ClassPath) {
         # The caller owns the classpath entirely; no processor discovery (#8)
         $cp = $ClassPath
@@ -576,9 +635,13 @@ function Invoke-XmlCalabash {
                 $effectiveConfig[$key] = $Configuration[$key]
             }
         }
-        $configArg = ConvertTo-PXXmlConfig -Config $effectiveConfig `
-            -Root "xml-calabash" `
-            -Namespace "https://xmlcalabash.com/ns/configuration"
+		$configParams = @{
+			Config = $effectiveConfig
+			Root = "xml-calabash"
+			Namespace = "https://xmlcalabash.com/ns/configuration"
+			TemporaryFiles = $temporaryFiles
+		}
+		$configArg = ConvertTo-PXXmlConfig @configParams
     }
     if ($configArg) {
         $xcArgs += @("--configuration:`"$configArg`"")
@@ -663,6 +726,10 @@ function Invoke-XmlCalabash {
     }
 
     return $stdoutResult
+	}
+	finally {
+		Remove-PXTemporaryFiles -Paths $temporaryFiles.ToArray()
+	}
 } 
 
 
@@ -686,6 +753,8 @@ function Invoke-MorganaXProc {
     [string]$ClassPath,
     [switch]$CollectOutput
     )
+	$temporaryFiles = [System.Collections.Generic.List[string]]::new()
+	try {
     #$processorPath = (Join-Path $localRepository "MorganaXProc-IIIse-1.8.2")
         
     if ($ClassPath) {
@@ -737,9 +806,13 @@ function Invoke-MorganaXProc {
                 $effectiveConfig[$key] = $Configuration[$key]
             }
         }
-        $generatedConfigPath = ConvertTo-PXXmlConfig -Config $effectiveConfig `
-            -Root "morgana-config" `
-            -Namespace "http://www.xml-project.com/morganaxproc"
+		$configParams = @{
+			Config = $effectiveConfig
+			Root = "morgana-config"
+			Namespace = "http://www.xml-project.com/morganaxproc"
+			TemporaryFiles = $temporaryFiles
+		}
+		$generatedConfigPath = ConvertTo-PXXmlConfig @configParams
         $configArg = $generatedConfigPath
     }
 
@@ -821,8 +894,12 @@ function Invoke-MorganaXProc {
     # Morgana does not support --pipe; write pipeline input to a temp file and pass via -input:source
     if ($null -ne $InputObject) {
         $stdinContent = if ($InputObject -is [string]) { $InputObject } else { $InputObject.OuterXml }
-        $stdinTempFile = [System.IO.Path]::ChangeExtension((New-TemporaryFile).FullName, ".xml")
-        [System.IO.File]::WriteAllText($stdinTempFile, $stdinContent, [System.Text.UTF8Encoding]::new())
+		$fileParams = @{
+			Content = $stdinContent
+			Extension = ".xml"
+			TemporaryFiles = $temporaryFiles
+		}
+		$stdinTempFile = New-PXTemporaryFile @fileParams
         $xcArgs += @("-input:source=`"$stdinTempFile`"")
     }
 
@@ -847,9 +924,6 @@ function Invoke-MorganaXProc {
     }
     finally {
         $ErrorActionPreference = $previousErrorActionPreference
-        if ($generatedConfigPath -and (Test-Path $generatedConfigPath -PathType Leaf)) {
-            Remove-Item -Path $generatedConfigPath -Force -ErrorAction SilentlyContinue
-        }
     }
 
     $stdoutResult = if ($output -is [array]) {
@@ -875,6 +949,10 @@ function Invoke-MorganaXProc {
     }
 
     return $stdoutResult
+	}
+	finally {
+		Remove-PXTemporaryFiles -Paths $temporaryFiles.ToArray()
+	}
 }
 
 function Get-PXClassPath {

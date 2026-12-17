@@ -128,7 +128,17 @@ function Add-SBOMComponent {
     $nameElement.InnerText = $Name
     $component.AppendChild($nameElement) | Out-Null
 
-    # Add purl if provided
+    # CycloneDX 1.5 requires component children in schema order:
+    # name, hashes, purl, externalReferences.
+    if ($Hash) {
+        $hashesElement = $Sbom.CreateElement("hashes", $ns)
+        $hashElement = $Sbom.CreateElement("hash", $ns)
+        $hashElement.SetAttribute("alg", "SHA-256")
+        $hashElement.InnerText = $Hash
+        $hashesElement.AppendChild($hashElement) | Out-Null
+        $component.AppendChild($hashesElement) | Out-Null
+    }
+
     if ($Purl) {
         $purlElement = $Sbom.CreateElement("purl", $ns)
         $purlElement.InnerText = $Purl
@@ -157,16 +167,6 @@ function Add-SBOMComponent {
         
         $extRefs.AppendChild($ref) | Out-Null
         $component.AppendChild($extRefs) | Out-Null
-    }
-
-    # Add component-level hash if provided
-    if ($Hash) {
-        $hashesElement = $Sbom.CreateElement("hashes", $ns)
-        $hashElement = $Sbom.CreateElement("hash", $ns)
-        $hashElement.SetAttribute("alg", "SHA-256")
-        $hashElement.InnerText = $Hash
-        $hashesElement.AppendChild($hashElement) | Out-Null
-        $component.AppendChild($hashesElement) | Out-Null
     }
 
     $components.AppendChild($component) | Out-Null

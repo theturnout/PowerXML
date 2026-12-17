@@ -75,9 +75,12 @@ Nuances to keep in mind:
   `netstandard2.0` on Windows PowerShell 5.1); override it with
   `$env:POWERXML_NUGET_FRAMEWORK`. A `{Name}-{Version}.deps.json` marker
   records the resolved closure so later calls skip resolution entirely while
-  every listed dependency is still installed. Without the provider,
+  every listed dependency is still installed and the recorded framework matches
+  the current target framework. Without the provider,
   resolution is skipped with a warning and the composition must list its
-  complete closure.
+  complete closure. **Phoenixml is an exception:** its compositions require the
+  provider and a complete dependency marker, and fail rather than falling back to
+  the root packages. See [Phoenixml setup](../USAGE.md#phoenixml-setup-and-runtime-support).
 - **Install layout.** The `.nupkg` (a ZIP archive) is extracted into
   `{Name}-{Version}/`, preserving the package's internal structure
   (`lib/{tfm}/...`). Consumers pick a target-framework directory from there.
@@ -183,7 +186,7 @@ Save-SBOM -Sbom $sbom -Path "output-sbom.xml"
 | `Copy-GitHubRelease` | Download release assets from GitHub |
 | `Get-GitHubReleases` | List available releases for a GitHub repository |
 | `Get-MavenArtifact` | Download a Maven artifact (JAR + POM) |
-| `Resolve-Dependencies` | Recursively resolve Maven dependencies |
+| `Resolve-Dependencies` | Resolve the runtime dependency closure of a Maven POM. Each call returns a complete, deduplicated list of artifact folders with its own traversal state, so repeated calls and cycles are safe. Not a full Maven resolver: parent POMs, `dependencyManagement` versions, property interpolation, version ranges, exclusions, and scope mediation are unsupported (test/system/optional dependencies are skipped) |
 | `Resolve-NuGetDependencies` | Resolve and install the transitive dependencies of a NuGet package |
 | `Test-SBOM` | Validate a CycloneDX SBOM document |
 | `Get-SBOM` | Load an existing CycloneDX SBOM file |

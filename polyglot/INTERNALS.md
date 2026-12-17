@@ -58,6 +58,13 @@ For each dependency listed in the selected SBOM composition:
 
 4. **Install and verify** — `Install-Package` extracts archives and validates
    file hashes against the SBOM (unless hash validation was skipped by GetLatest).
+   Hashes are verified before extraction. Archives (and `Copy-GitHubRelease`
+   downloads) are extracted into an `install-<guid>` staging directory and moved
+   to the canonical `<name>-<version>` directory only after success, so the
+   canonical directory's existence means the install completed. Failures remove
+   the staging directory; if a concurrent installer publishes first, its
+   directory is kept. Downloads land in a `.partial` file first, so an
+   interrupted download is never treated as cached.
 
 ## NuGet specifics
 

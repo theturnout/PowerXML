@@ -60,6 +60,24 @@ function Test-PXNuGetProvider {
     return [bool](Get-Module AnyPackage.NuGet -ErrorAction SilentlyContinue)
 }
 
+function Test-PXPhoenixmlPrerequisites {
+	[CmdletBinding()]
+	param()
+
+	if ($PSVersionTable.PSEdition -ne "Core" -or [System.Environment]::Version.Major -lt 8) {
+		throw "Phoenixml requires PowerShell 7.4 or newer on .NET 8 or newer. Windows PowerShell 5.1 is not supported. Use -Processor dotnet on Windows PowerShell."
+	}
+	$framework = Get-PXNuGetTargetFramework
+	if ($framework -notmatch "^net(\d+)\.0$" -or [int]$Matches[1] -lt 8 -or
+		[int]$Matches[1] -gt [System.Environment]::Version.Major) {
+		throw "Phoenixml cannot run with NuGet target framework '$framework' on this runtime. Remove POWERXML_NUGET_FRAMEWORK or set it to a compatible netN.0 target (.NET 8 or newer)."
+	}
+	if (-not (Test-PXNuGetProvider)) {
+		throw "Phoenixml requires AnyPackage.NuGet to resolve its dependencies. Run Install-Module -Name AnyPackage.NuGet -RequiredVersion 0.1.0 -Scope CurrentUser, then retry in PowerShell 7.4 or newer."
+	}
+	return $true
+}
+
 <#
 .SYNOPSIS
     Reads a dependency marker file and verifies every listed package is installed.
@@ -80,14 +98,23 @@ function Get-PXNuGetMarkerDependencies {
     )
 
     try {
-        $marker = Get-Content -Path $MarkerPath -Raw | ConvertFrom-Json
+		# ConvertFrom-Json -AsHashtable is unavailable on Windows PowerShell 5.1.
+		$marker = Get-Content -LiteralPath $MarkerPath -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
     }
     catch {
+		Write-Warning "Cannot read NuGet dependency marker '$MarkerPath': $($_.Exception.Message). Dependencies will be resolved again."
         return @{ Complete = $false; Paths = @() }
     }
+	if ($marker.framework -ne (Get-PXNuGetTargetFramework) -or
+		$null -eq $marker.dependencies) {
+		return @{ Complete = $false; Paths = @() }
+	}
     $paths = @()
     foreach ($dep in @($marker.dependencies)) {
-        if (-not $dep.name) { continue }
+		if (-not $dep.name -or -not $dep.version) {
+			Write-Warning "Invalid dependency in NuGet marker '$MarkerPath'; dependencies will be resolved again."
+			return @{ Complete = $false; Paths = @() }
+		}
         $depDir = Join-Path $LocalRepository "$($dep.name)-$($dep.version)"
         if (Test-Path $depDir -PathType Container) {
             $paths += $depDir
@@ -120,8 +147,16 @@ function Install-PXNuGetPackage {
         [switch] $Prerelease
     )
 
-    AnyPackage\Install-Package -Name $Name -Version $Version -Provider NuGet `
-        -TrustSource -Framework $Framework -Prerelease:$Prerelease.IsPresent -ErrorAction Stop
+	$installParams = @{
+		Name = $Name
+		Version = $Version
+		Provider = "NuGet"
+		TrustSource = $true
+		Framework = $Framework
+		Prerelease = $Prerelease.IsPresent
+		ErrorAction = "Stop"
+	}
+	AnyPackage\Install-Package @installParams
 }
 
 <#

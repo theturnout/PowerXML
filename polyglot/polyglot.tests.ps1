@@ -39,6 +39,42 @@ Describe 'SBOM Support' {
         { Copy-SoftwareComposition -SbomPath "nonexistent.xml" -TargetComposition "test" } | Should -Throw
     }
 
+    It 'Should throw a catchable error for an invalid SBOM' {
+        $invalidSbom = Join-Path $TestDrive 'invalid-sbom.xml'
+        Set-Content -LiteralPath $invalidSbom -Value '<bom/>'
+        Mock Test-SBOM -ModuleName polyglot { return $false }
+
+        { Copy-SoftwareComposition -SbomPath $invalidSbom -TargetComposition 'test' } |
+            Should -Throw "*Invalid SBOM file*"
+    }
+
+    It 'Should throw when a composition references a missing component' {
+        $sbomPath = Join-Path $TestDrive 'missing-component.xml'
+        Set-Content -LiteralPath $sbomPath -Value @'
+<bom xmlns="http://cyclonedx.org/schema/bom/1.5">
+  <components />
+  <compositions>
+    <composition bom-ref="test">
+      <aggregate>complete</aggregate>
+      <dependencies>
+        <dependency ref="missing-component" />
+      </dependencies>
+    </composition>
+  </compositions>
+</bom>
+'@
+        Mock Test-SBOM -ModuleName polyglot { return $true }
+
+        { Copy-SoftwareComposition -SbomPath $sbomPath -TargetComposition 'test' } |
+            Should -Throw "*missing-component*was not found in SBOM*"
+    }
+
+    It 'Should reject an unsupported PURL type instead of returning an empty path list' {
+        $purl = ConvertFrom-PkgUri 'pkg:npm/example@1.0.0'
+        { Get-PackageFromPurl -Purl $purl -LocalRepository $TestDrive } |
+            Should -Throw "*Package URL type 'npm' is not supported*"
+    }
+
     It 'Should pass on valid SBOM file' {
         # load the xml file
         $sbom = [xml](Get-Content -Path "test_data/sbom.xml")
@@ -80,6 +116,22 @@ Describe 'SBOM Support' {
     }
 
     # Add more specific tests for Copy-SoftwareComposition here
+}
+
+Describe 'Local repository failures' {
+    It 'Should throw when the repository directory cannot be created' {
+        $previousRepository = $env:polyglotpm
+        $env:polyglotpm = Join-Path $TestDrive 'unwritable-repository'
+        Mock New-Item -ModuleName polyglot { throw 'Access denied.' }
+
+        try {
+            { Get-LocalRepositoryPath } | Should -Throw "*Failed to create local repository*"
+            Should -Invoke New-Item -ModuleName polyglot -Times 1
+        }
+        finally {
+            $env:polyglotpm = $previousRepository
+        }
+    }
 }
 
 Describe 'Copy-SoftwareComposition composition selection' {

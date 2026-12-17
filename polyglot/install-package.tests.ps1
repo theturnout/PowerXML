@@ -521,3 +521,86 @@ Describe 'Install-Package' {
         }
     }
 }
+
+Describe 'Install-Package integrity and atomic publication' {
+
+    BeforeEach {
+        $script:LocalRepo = Join-Path $global:TestDir "integrity-$(New-Guid)"
+        New-Item -ItemType Directory -Path $script:LocalRepo | Out-Null
+        $contentDir = Join-Path $global:TestDir "content-$(New-Guid)"
+        New-Item -ItemType Directory -Path $contentDir | Out-Null
+        Set-Content -Path (Join-Path $contentDir "a.txt") -Value "a"
+        $script:FlatZip = Join-Path $global:TestDir "flat-$(New-Guid).zip"
+        Compress-Archive -Path (Join-Path $contentDir "a.txt") -DestinationPath $script:FlatZip
+    }
+
+    It 'Should not expose the target when the hash mismatches' {
+        $hashes = @([PSCustomObject]@{ Algorithm = "SHA256"; Hash = ("0" * 64) })
+
+        { Install-Package -DownloadedPath $script:FlatZip -Name "pkg" -Version "1.0.0" `
+                -Hashes $hashes -LocalRepository $script:LocalRepo } | Should -Throw "*Hash mismatch*"
+
+        Test-Path (Join-Path $script:LocalRepo "pkg-1.0.0") | Should -Be $false
+        @(Get-ChildItem -LiteralPath $script:LocalRepo).Count | Should -Be 0
+    }
+
+    It 'Should verify the hash before extracting' {
+        Mock Expand-Archive -ModuleName polyglot
+        $hashes = @([PSCustomObject]@{ Algorithm = "SHA256"; Hash = ("0" * 64) })
+
+        { Install-Package -DownloadedPath $script:FlatZip -Name "pkg" -Version "1.0.0" `
+                -Hashes $hashes -LocalRepository $script:LocalRepo } | Should -Throw
+
+        Should -Invoke Expand-Archive -Times 0 -ModuleName polyglot
+    }
+
+    It 'Should leave no partial target or staging when a no-wrapper extraction fails' {
+        Mock Expand-Archive -ModuleName polyglot -MockWith { throw "disk full" }
+
+        { Install-Package -DownloadedPath $script:FlatZip -Name "pkg" -Version "1.0.0" `
+                -LocalRepository $script:LocalRepo } | Should -Throw "*disk full*"
+
+        @(Get-ChildItem -LiteralPath $script:LocalRepo).Count | Should -Be 0
+    }
+
+    It 'Should install on retry after a failed extraction' {
+        $script:attempt = 0
+        Mock Expand-Archive -ModuleName polyglot -MockWith { throw "interrupted" }
+        { Install-Package -DownloadedPath $script:FlatZip -Name "pkg" -Version "1.0.0" `
+                -LocalRepository $script:LocalRepo } | Should -Throw
+        Should -Invoke Expand-Archive -Times 1 -ModuleName polyglot
+
+        Mock Expand-Archive -ModuleName polyglot -MockWith {
+            New-Item -ItemType Directory -Path $DestinationPath -Force | Out-Null
+            Set-Content -Path (Join-Path $DestinationPath "a.txt") -Value "a"
+        }
+        $result = Install-Package -DownloadedPath $script:FlatZip -Name "pkg" -Version "1.0.0" `
+            -LocalRepository $script:LocalRepo
+
+        Test-Path (Join-Path $result "a.txt") | Should -Be $true
+    }
+
+    It 'Should publish a flat archive only after extraction completes' {
+        $result = Install-Package -DownloadedPath $script:FlatZip -Name "pkg" -Version "1.0.0" `
+            -LocalRepository $script:LocalRepo
+
+        Test-Path (Join-Path $result "a.txt") | Should -Be $true
+        @(Get-ChildItem -LiteralPath $script:LocalRepo -Directory | Where-Object Name -like "install-*").Count | Should -Be 0
+    }
+
+    It 'Should keep the winner when another installer publishes the target first' {
+        Mock Expand-Archive -ModuleName polyglot -MockWith {
+            New-Item -ItemType Directory -Path $DestinationPath -Force | Out-Null
+            # A concurrent installer publishes the canonical directory mid-install
+            $winner = Join-Path (Split-Path (Split-Path $DestinationPath -Parent) -Parent) "pkg-1.0.0"
+            New-Item -ItemType Directory -Path $winner -Force | Out-Null
+            Set-Content -Path (Join-Path $winner "winner.txt") -Value "w"
+        }
+
+        $result = Install-Package -DownloadedPath $script:FlatZip -Name "pkg" -Version "1.0.0" `
+            -LocalRepository $script:LocalRepo
+
+        Test-Path (Join-Path $result "winner.txt") | Should -Be $true
+        @(Get-ChildItem -LiteralPath $script:LocalRepo -Directory | Where-Object Name -like "install-*").Count | Should -Be 0
+    }
+}

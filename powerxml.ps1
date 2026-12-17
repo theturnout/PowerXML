@@ -20,6 +20,9 @@ The file extension to use for the temporary file if the input is XML content. De
 The target encoding to use when writing the XML content to a temporary file. Default is "UTF8". Supported encodings include "UTF8", "UTF16", "UTF16LE", "UTF16BE", "ISO-8859-1", and "US-ASCII".
 .NOTES
 Any XML input will be rewritten to a temporary file with the given extension and encoding, and the path to that file will be returned. Non-XML input (e.g. a file path or URI) is returned as-is. A path-like string that matches no existing file throws: passing it through unchanged would make the processor treat the path text as document content, surfacing later as a confusing XML parse error.
+Standalone callers own returned generated paths and must remove them after use.
+Invoke-PXXml supplies an ownership list and removes generated files per record,
+including on failure. Existing paths and package-cache artifacts are never owned.
 #>
 function Resolve-PXXmlInput {
     [CmdletBinding()]
@@ -27,8 +30,13 @@ function Resolve-PXXmlInput {
         [Parameter(Mandatory = $true)]
         $InputObject,
         [string]$Extension = "xml",        
-        [string]$TargetEncoding = "UTF8"
+        [string]$TargetEncoding = "UTF8",
+		[System.Collections.Generic.List[string]]$TemporaryFiles
     )
+	$ownsFiles = $null -eq $TemporaryFiles
+	if ($ownsFiles) { $TemporaryFiles = [System.Collections.Generic.List[string]]::new() }
+	$completed = $false
+	try {
     $xmlTypes = @(
         'System.Xml.XmlDocument',
         'System.Xml.Linq.XDocument',
@@ -41,10 +49,15 @@ function Resolve-PXXmlInput {
         if ($InputObject -is [array]) {
             $resolvedArray = @()
             foreach ($item in $InputObject) {
-                $resolvedArray += Resolve-PXXmlInput -InputObject $item `
-                    -Extension $Extension `
-                    -TargetEncoding $TargetEncoding
+				$resolveParams = @{
+					InputObject = $item
+					Extension = $Extension
+					TargetEncoding = $TargetEncoding
+					TemporaryFiles = $TemporaryFiles
+				}
+				$resolvedArray += Resolve-PXXmlInput @resolveParams
             }
+			$completed = $true
             return $resolvedArray
         }
         if ($xmlTypes -contains $InputObject.GetType().FullName) {
@@ -68,7 +81,7 @@ function Resolve-PXXmlInput {
         }
     }
     if ($isXml) {
-        $tempFile = [System.IO.Path]::ChangeExtension((New-TemporaryFile).FullName, ".$Extension")
+		$tempFile = New-PXTemporaryFile -Extension ".$Extension" -TemporaryFiles $TemporaryFiles
         $encoding = $TargetEncoding.ToUpperInvariant()
         if ($InputObject -is [string]) {
             $xmlContent = $tryXml.OuterXml
@@ -98,6 +111,7 @@ function Resolve-PXXmlInput {
             }
             Set-Content @writeParams
         }
+		$completed = $true
         return $tempFile
     }
     else {
@@ -117,6 +131,12 @@ function Resolve-PXXmlInput {
         }
         return $InputObject
     }
+	}
+	finally {
+		if ($ownsFiles -and -not $completed) {
+			Remove-PXTemporaryFiles -Paths $TemporaryFiles.ToArray()
+		}
+	}
 }
 <#
 .SYNOPSIS
@@ -229,11 +249,11 @@ function Get-PXPrimaryPort {
     return $fallback
 }
 # Session-scoped namespace registry, populated by Register-PXNamespace and merged
-# into Transform-PXXml invocations (explicit -Namespace entries take precedence)
+# into Invoke-PXXml invocations (explicit -Namespace entries take precedence)
 $script:NamespaceRegistry = @{}
 
 # Session-scoped composition registry, populated by Register-PXComposition (#12).
-# Transform-PXXml uses the selected default composition when no -PackageResolution
+# Invoke-PXXml uses the selected default composition when no -PackageResolution
 # is given, and caches resolved paths so the PolyglotPM engine runs once per
 # composition instead of on every call
 $script:PXCompositionRegistry = @{}
@@ -244,7 +264,7 @@ $script:PXPDefaultComposition = $null
 Registers a named software composition for the session.
 .DESCRIPTION
 Stores the composition's resolution settings under a session-scoped name for use
-by Transform-PXXml (via Select-PXComposition). The composition is resolved
+by Invoke-PXXml (via Select-PXComposition). The composition is resolved
 through PolyglotPM on first use and the resolved paths are cached for subsequent
 calls. Re-register to refresh a cached composition (relevant with -GetLatest).
 .PARAMETER Name
@@ -355,7 +375,7 @@ function Get-PXComposition {
 .SYNOPSIS
 Selects the default software composition for the session.
 .DESCRIPTION
-Sets the registered composition used by Transform-PXXml when no -PackageResolution
+Sets the registered composition used by Invoke-PXXml when no -PackageResolution
 is given. Explicit -PackageResolution entries always take precedence.
 .PARAMETER Name
 The registered composition to select.
@@ -376,7 +396,7 @@ function Select-PXComposition {
 .SYNOPSIS
 Registers a namespace prefix for the session.
 .DESCRIPTION
-Adds a prefix-to-URI mapping to the session-scoped registry. Transform-PXXml merges the registry with its -Namespace parameter (explicit parameter entries take precedence) when invoking XProc processors.
+Adds a prefix-to-URI mapping to the session-scoped registry. Invoke-PXXml merges the registry with its -Namespace parameter (explicit parameter entries take precedence) when invoking XProc processors.
 .PARAMETER Prefix
 The namespace prefix, e.g. "pre" for use with namespaced options like "pre:opt".
 .PARAMETER Uri
@@ -455,38 +475,44 @@ function Get-PXNamespace {
 <#
 .SYNOPSIS
 Transforms inputs using XML technologies
+.PARAMETER InputObject
+An XML object passed through the PowerShell pipeline. Each pipeline record is a separate transformation invocation.
 .PARAMETER Processing
 The kind of processing to run. Default xproc.
 .PARAMETER Processor
-The specific processor to use.
+The engine to use. XProc supports xmlcalabash and morganaxproc; XSLT supports dotnet, msxml, altova, xsltproc, and phoenixml, subject to each engine's runtime requirements.
 .PARAMETER PackageResolution
-A hashtable that groups polyglot package manager settings for XProc processing:
+Package resolution settings for XProc and the Phoenixml XSLT processor. Other
+XSLT processors do not use package resolution:
   SbomPath            - Path to a CycloneDX SBOM XML file. Defaults to the bundled sbom.xml.
-  TargetComposition   - The composition in the SBOM to resolve. Defaults to the first composition.
+  TargetComposition   - The composition in the SBOM to resolve. An explicit package-resolution hashtable defaults to the first composition; otherwise the selected session composition is used before the bundled first composition.
   GetLatest           - When $true, resolves the latest version for supported package types
                         (codeberg, github) via their release API, replacing the SBOM-pinned version.
-  AdditionalPackages  - A single purl string or array of purls to merge into the SBOM.
-                        Matching components (same type/namespace/name) have their version replaced
-                        and hashes removed. Non-matching purls are added as new components.
-                        When no sbomPath is available, an interstitial SBOM is created from these.
+  AdditionalPackages  - A PURL string or array of PURLs to merge into the selected SBOM.
+                        Matching components have their version replaced and hashes removed;
+                        non-matching PURLs are added as new components.
   ValidateSbom        - When $true, runs XSD schema validation against the CycloneDX bom-1.5.xsd
                         schema when loading the SBOM. Throws on validation errors.
+.PARAMETER Pipeline
+An XProc pipeline or XSLT stylesheet, supplied as a file path, XML content string, or XML object. Mutually exclusive with Step.
+.PARAMETER Step
+An XProc step QName or unprefixed step name to run directly. Mutually exclusive with Pipeline and unsupported for XSLT.
 .PARAMETER InPort
 A hashtable of ports bound to inputs, e.g. @{input1='file1.xml', input2='file2.xml}. A single value (a path, XML string or object, or an array of documents for sequences) binds to the pipeline's primary input port.
 .PARAMETER OutPort
 A hashtable of ports bound to outputs, e.g. @{result='output.xml'}. A single value (a path) binds to the pipeline's primary output port.
 .PARAMETER Catalog
-The path to an XML catalog file to use for resolving XML resources.
+XProc only. The path to an XML catalog file to use for resolving XML resources.
 .PARAMETER Passthrough
-An array of parameters passed directly to the processor.
+XProc only. An array of parameters passed directly to the processor.
 .PARAMETER PassthroughJava
-An array of parameters passed directly to the Java JVM.
+XProc only. An array of parameters passed directly to the Java JVM.
 .PARAMETER MergeOutput
-Merges the STDOUT and STDERR of the processor into a single stream. Default is true.
+XProc only. Merges the STDOUT and STDERR of the processor into a single stream. Default is true.
 .PARAMETER Namespace
-A hashtable of namespace prefixes and URIs to use when processing the pipeline, e.g. @{ pre = "http://example.com/pre" }. Merged with the session-scoped registry (see Register-PXNamespace); explicit entries here take precedence.
+XProc only. A hashtable of namespace prefixes and URIs to use when processing the pipeline, e.g. @{ pre = "http://example.com/pre" }. Merged with the session-scoped registry (see Register-PXNamespace); explicit entries here take precedence.
 .PARAMETER Configuration
-Either a path to a processor configuration file, or a hashtable of configuration settings (1-1 with the engine's XML/JSON shape). Hashtables are merged over MorganaXProc's auto-detected defaults; when omitted, the defaults are injected automatically.
+XProc only. A path to an existing processor configuration, or a hashtable of settings. When omitted, PowerXML supplies Morgana defaults and XML Calabash uses its own defaults. With -ClassPath, no configuration is generated.
 .PARAMETER MultiplexOutput
 XProc only. When set, all outputs (STDOUT documents plus any bound output ports) are additionally written to this file as a multipart/mixed message with an X-Port header per part, suitable for feeding back as input. STDOUT documents are labeled with the conventional "result" port.
 .PARAMETER ClassPath
@@ -495,8 +521,16 @@ XProc only. A ready-made Java classpath used verbatim (order preserved), bypassi
 Literal string, boolean, or numeric XProc option values, or existing XSLT parameter bindings. Strings are never inferred to be XPath expressions.
 .PARAMETER OptionExpressions
 XProc only. A hashtable of explicit XPath expressions evaluated without a context item using the effective namespace bindings. Ordinary -Options values are literal strings, booleans, or numbers; an option cannot appear in both dictionaries.
+.PARAMETER CollectOutput
+For XProc, reads documents written to bound output-port files and includes them with the standard output documents in the returned result. Does not remove or change the output files.
+.OUTPUTS
+XProc emits strings or XmlDocuments from standard output, one value per
+document; CollectOutput appends documents from bound output files. MultiplexOutput
+writes a MIME file without suppressing standard output. XSLT emits a string
+unless OutPort writes the result to a file, in which case it emits no value.
+Use an array subexpression to preserve zero, one, or multiple output values.
 #>
-function Transform-PXXml {
+function Invoke-PXXml {
     [CmdletBinding(DefaultParameterSetName = "Pipeline")]
     param(
         [Parameter(ValueFromPipeline = $true)]
@@ -525,10 +559,42 @@ function Transform-PXXml {
         [string]$MultiplexOutput,
         [string]$ClassPath
     )
-    
+
+    begin {
+        # The body below runs once per pipeline record and reassigns these
+        $originalInPort = $InPort
+        $originalOutPort = $OutPort
+    }
+
+    process {
+    $InPort = $originalInPort
+    $OutPort = $originalOutPort
+	$temporaryFiles = [System.Collections.Generic.List[string]]::new()
+	try {
+
+	if ($Processing -eq "xproc" -and $Processor -notin @("xmlcalabash", "morganaxproc")) {
+	    throw "Processor '$Processor' is not supported for XProc processing. Supported processors: xmlcalabash, morganaxproc."
+	}
+	if ($Processing -eq "xslt" -and $Processor -notin @("dotnet", "msxml", "altova", "xsltproc", "phoenixml")) {
+	    throw "Processor '$Processor' is not supported for XSLT processing. Supported processors: dotnet, msxml, altova, xsltproc, phoenixml."
+	}
     if ($PSCmdlet.ParameterSetName -eq "Step" -and $Processing -ne "xproc") {
         throw "-Step is only supported for XProc processing. Use -Pipeline to run XSLT stylesheets."
     }
+	if ($Processing -eq "xslt") {
+	    $xprocOnlyParameters = @("Catalog", "Configuration", "MergeOutput", "Namespace", "Passthrough", "PassthroughJava")
+	    foreach ($parameterName in $xprocOnlyParameters) {
+	        if ($PSBoundParameters.ContainsKey($parameterName)) {
+	            throw "-$parameterName is only supported for XProc processing."
+	        }
+	    }
+	    if ($CollectOutput) {
+	        throw "-CollectOutput is only supported for XProc processing."
+	    }
+	    if ($PSBoundParameters.ContainsKey("PackageResolution") -and $Processor -ne "phoenixml") {
+	        throw "-PackageResolution is only supported for XProc processing and the Phoenixml XSLT processor."
+	    }
+	}
     if ($MultiplexOutput -and $Processing -ne "xproc") {
         throw "-MultiplexOutput is only supported for XProc processing."
     }
@@ -566,7 +632,12 @@ function Transform-PXXml {
 
     $pipelinePath = $null
     if ($PSCmdlet.ParameterSetName -eq "Pipeline") {
-        $pipelinePath = Resolve-PXXmlInput -InputObject $Pipeline -Extension "xpl"
+		$resolveParams = @{
+			InputObject = $Pipeline
+			Extension = $(if ($Processing -eq "xslt") { "xsl" } else { "xpl" })
+			TemporaryFiles = $temporaryFiles
+		}
+		$pipelinePath = Resolve-PXXmlInput @resolveParams
     }
 
     # Resolve the step QName for direct step execution; unprefixed names get "p:"
@@ -627,24 +698,49 @@ function Transform-PXXml {
             $isMime = $false
             $boundary = $null
             if ($candidate -and (Test-Path -LiteralPath $candidate -PathType Leaf)) {
-                $firstLine = (Get-Content -Path $candidate -TotalCount 1 -ErrorAction SilentlyContinue)
+                $firstLine = (Get-Content -Path $candidate -TotalCount 1 -Encoding UTF8 -ErrorAction SilentlyContinue)
                 if ($firstLine -and $firstLine.Trim().StartsWith("--")) {
                     # Strip exactly the leading "--" delimiter; the boundary itself
                     # may legitimately begin with dashes
                     $boundary = $firstLine.Trim().Substring(2)
-                    $mimeString = Get-Content -Path $candidate -Raw
+                    $mimeString = Get-Content -Path $candidate -Raw -Encoding UTF8
                     # Confirm it is really a multipart message via the end marker
                     $isMime = $mimeString.Contains("--$boundary--")
                 }
             }
             if ($isMime) {
-                foreach ($mimePart in @(Parse-PXMimeMultipart -MimeString $mimeString -Boundary $boundary)) {
+                foreach ($mimePart in @(ConvertFrom-PXMimeMultipart -MimeString $mimeString -Boundary $boundary)) {
                     $partPort = if ($mimePart.Headers["X-Port"]) { $mimePart.Headers["X-Port"] } else { $key }
                     $contentType = $mimePart.Headers["Content-Type"]
                     $mediaType = if ($contentType) { ($contentType -split ';', 2)[0].Trim() } else { '' }
-                    $extension = if ($mediaType -in @('application/xml', 'text/xml') -or $mediaType -like '*+xml') { '.xml' } else { '.txt' }
-                    $partFile = [System.IO.Path]::ChangeExtension((New-TemporaryFile).FullName, $extension)
-                    Set-Content -Path $partFile -Value $mimePart.Content -Encoding UTF8
+                    $isXmlPart = $mediaType -in @('application/xml', 'text/xml') -or $mediaType -like '*+xml'
+                    $extension = if ($isXmlPart) { '.xml' } else { '.txt' }
+					$partFile = New-PXTemporaryFile -Extension $extension -TemporaryFiles $temporaryFiles
+                    if ($isXmlPart) {
+                        if ($contentType -match 'charset\s*=') {
+                            # A MIME charset overrides XML encoding detection, so re-encode
+                            # as UTF-8 and make the XML declaration say so
+                            $xmlBytes = [byte[]](Get-PXMimePartBytes -MimePart $mimePart)
+                            $xmlText = (Get-PXMimeCharset -Headers $mimePart.Headers).GetString($xmlBytes).TrimStart([char]0xFEFF)
+                            $declaration = '<?xml version="1.0" encoding="UTF-8"?>'
+                            if ($xmlText -match '^\s*<\?xml\s+version\s*=\s*([''"])([^''"]*)\1') {
+                                $declaration = '<?xml version="' + $matches[2] + '" encoding="UTF-8"?>'
+                                $xmlText = $xmlText -replace '^\s*<\?xml[^?]*\?>', ''
+                            }
+                            [System.IO.File]::WriteAllText($partFile, $declaration + $xmlText, (New-Object System.Text.UTF8Encoding($false)))
+                        }
+                        else {
+                            # Decoded bytes keep the document's declared encoding intact
+                            [System.IO.File]::WriteAllBytes($partFile, [byte[]](Get-PXMimePartBytes -MimePart $mimePart))
+                        }
+                    }
+                    elseif ($mediaType -match '^text/|^application/json$|^application/.*\+json$') {
+                        $partText = Get-PXMimePartText -MimePart $mimePart
+                        [System.IO.File]::WriteAllText($partFile, $partText, (New-Object System.Text.UTF8Encoding($false)))
+                    }
+                    else {
+                        [System.IO.File]::WriteAllBytes($partFile, [byte[]](Get-PXMimeBinaryBytes -MimePart $mimePart -MimeType $mediaType))
+                    }
                     if ($expandedInPort.ContainsKey($partPort)) {
                         $existing = $expandedInPort[$partPort]
                         $expandedInPort[$partPort] = if ($existing -is [array]) { $existing + $partFile } else { @($existing, $partFile) }
@@ -666,7 +762,12 @@ function Transform-PXXml {
         $inPortProcessed = @{}
         foreach ($key in $InPort.Keys) {
             $val = $InPort[$key]
-            $inPortProcessed[$key] = Resolve-PXXmlInput -InputObject $val -Extension "xml"
+			$resolveParams = @{
+				InputObject = $val
+				Extension = "xml"
+				TemporaryFiles = $temporaryFiles
+			}
+			$inPortProcessed[$key] = Resolve-PXXmlInput @resolveParams
         }
     }
     if ($Processing -eq "xproc") {
@@ -758,10 +859,10 @@ function Transform-PXXml {
                     OutPort = $OutPort
                     Options = $Options
                     OptionExpressions = $OptionExpressions
+					TemporaryFiles = $temporaryFiles
                 }
                 $morganaPipelinePath = New-PXStepShell @shellParams
             }
-            try {
                 $result = Invoke-MorganaXProc `
                     -Paths $Paths `
                     -ClassPath $ClassPath `
@@ -778,12 +879,6 @@ function Transform-PXXml {
                     -Namespace $effectiveNamespace `
                     -Configuration $Configuration `
                     -CollectOutput:($CollectOutput -and -not $MultiplexOutput)
-            }
-            finally {
-                if ($stepQName -and $morganaPipelinePath -and (Test-Path $morganaPipelinePath -PathType Leaf)) {
-                    Remove-Item -Path $morganaPipelinePath -Force -ErrorAction SilentlyContinue
-                }
-            }
         }
         else {
             throw "Unsupported processor $Processor for processing type $Processing"
@@ -825,10 +920,18 @@ function Transform-PXXml {
         # - outPort with 'result' key is the output file (optional)
         # - options are XSLT parameters
         
-        $stylesheetPath = Resolve-PXXmlInput -InputObject $Pipeline -Extension "xsl"
+        $stylesheetPath = $pipelinePath
         
         # Get input XML from inPort 'source' key, or use first value
         $inputXmlPath = $null
+        if ($null -ne $InputObject -and -not ($inPortProcessed -and $inPortProcessed.Count -gt 0)) {
+			$resolveParams = @{
+				InputObject = $InputObject
+				Extension = "xml"
+				TemporaryFiles = $temporaryFiles
+			}
+            $inPortProcessed = @{ source = Resolve-PXXmlInput @resolveParams }
+        }
         if ($inPortProcessed -and $inPortProcessed.Count -gt 0) {
             if ($inPortProcessed.ContainsKey('source')) {
                 $inputXmlPath = $inPortProcessed['source']
@@ -894,6 +997,7 @@ function Transform-PXXml {
             }
             else { $null }
             $validateSbom = if ($PackageResolution) { [bool]$PackageResolution.ValidateSbom } else { $false }
+			$null = Test-PXPhoenixmlPrerequisites
 
             $compositionParams = @{
                 LocalRepository = $localRepository
@@ -905,6 +1009,7 @@ function Transform-PXXml {
                 $targetComposition = "phoenixml"
             }
             $compositionParams.TargetComposition = $targetComposition
+			$compositionParams.RequireNuGetDependencies = $true
             if ($getLatest) {
                 $compositionParams.GetLatest = $true
             }
@@ -931,8 +1036,9 @@ function Transform-PXXml {
     else {
         throw "Unsupported processing type '$Processing'. Supported types: xproc, xslt"
     }
-    # Clean up temp file if created
-    #  if ($null -ne $tempPipelineFile -and (Test-Path $tempPipelineFile)) {
-    #      Remove-Item -Path $tempPipelineFile -Force -ErrorAction SilentlyContinue
-    #  }
+	}
+	finally {
+		Remove-PXTemporaryFiles -Paths $temporaryFiles.ToArray()
+	}
+    }
 }

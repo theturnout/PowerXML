@@ -583,3 +583,38 @@ Describe 'Get-GitHubReleases' {
         }
     }
 }
+
+Describe 'Copy-GitHubRelease atomic extraction' {
+    BeforeEach {
+        $script:LibPath = Join-Path "TestDrive:/" "atomic-$(New-Guid)"
+        New-Item -ItemType Directory -Path $script:LibPath | Out-Null
+        Mock Invoke-RestMethod -ModuleName polyglot -MockWith {
+            [PSCustomObject]@{
+                tag_name = "v1"
+                assets = @([PSCustomObject]@{ name = "tool.zip"; browser_download_url = "https://example.com/tool.zip" })
+            }
+        }
+        Mock Invoke-WebRequest -ModuleName polyglot -MockWith {
+            Set-Content -Path $OutFile -Value "zip"
+        }
+    }
+
+    It 'Should not expose the directory or staging when extraction fails' {
+        Mock Expand-Archive -ModuleName polyglot -MockWith { throw "interrupted" }
+
+        { Copy-GitHubRelease -RepoOwner "o" -RepoName "r" -Assets @("tool.zip") -libPath $script:LibPath 6>$null } | Should -Throw "*interrupted*"
+
+        Test-Path (Join-Path $script:LibPath "tool") | Should -Be $false
+        @(Get-ChildItem -LiteralPath $script:LibPath -Directory).Count | Should -Be 0
+    }
+
+    It 'Should reject a hash mismatch before extracting' {
+        Mock Expand-Archive -ModuleName polyglot
+
+        { Copy-GitHubRelease -RepoOwner "o" -RepoName "r" -Assets @("tool.zip") -libPath $script:LibPath `
+                -ExpectedHashes @{ "tool.zip" = ("0" * 64) } 6>$null } | Should -Throw "*Hash mismatch*"
+
+        Should -Invoke Expand-Archive -Times 0 -ModuleName polyglot
+        Test-Path (Join-Path $script:LibPath "tool") | Should -Be $false
+    }
+}

@@ -137,98 +137,86 @@
 		</component>
 		<component type="library" bom-ref="morganaxproc-1.8.18">
 			<name>morganaxproc</name>
-			<externalReferences>
-				<reference type="distribution">
-					<url>pkg:sourceforge/morganaxproc-IIIse@1.8.18?filename=MorganaXProc-IIIse-1.8.18/MorganaXProc-IIIse-1.8.18.zip</url>
-				</reference>
-			</externalReferences>
 			<hashes>
 				<hash alg="SHA-256">ffe67cb4d8c4130c497d3425a4d5a7d05d320e4c530d1f4289c931e4413d07d1</hash>
 				<hash alg="SHA-1">298e5d24816c05d0cae5babe56e21538368c2993</hash>
 			</hashes>
 			<purl>pkg:sourceforge/morganaxproc-IIIse@1.8.18</purl>
+			<externalReferences>
+				<reference type="distribution">
+					<url>pkg:sourceforge/morganaxproc-IIIse@1.8.18?filename=MorganaXProc-IIIse-1.8.18/MorganaXProc-IIIse-1.8.18.zip</url>
+				</reference>
+			</externalReferences>
 		</component>
 		<component type="library" bom-ref="morganaxproc-1.8.2">
 			<name>morganaxproc</name>
-			<externalReferences>
-				<reference type="distribution">
-					<url>pkg:sourceforge/morganaxproc-IIIse@1.8.2?filename=MorganaXProc-IIIse-1.8.2/MorganaXProc-IIIse-1.8.2.zip</url>
-				</reference>
-			</externalReferences>
 			<hashes>
 				<hash alg="SHA-256">c12caae4a8ab14a68534e34def10ce73f75267f49592b31b8b6f767a80a3b417</hash>
 				<hash alg="SHA-1">e02d299dab296ba394c2e9f4357801bcbb4c4931</hash>
 			</hashes>
 			<purl>pkg:sourceforge/morganaxproc-IIIse@1.8.2</purl>
+			<externalReferences>
+				<reference type="distribution">
+					<url>pkg:sourceforge/morganaxproc-IIIse@1.8.2?filename=MorganaXProc-IIIse-1.8.2/MorganaXProc-IIIse-1.8.2.zip</url>
+				</reference>
+			</externalReferences>
 			<properties>
 				<property name="rootZip">MorganaXProc-IIIse-1.8.2</property>
 			</properties>
 		</component>
 		<component type="library" bom-ref="morganaxproc-1.8">
 			<name>morganaxproc</name>
+			<hashes>
+				<hash alg="SHA-256">2db75008e9ff378289cebb77ceea78a846502286ec167f73e2d346193d53b7fe</hash>
+			</hashes>
+			<purl>pkg:sourceforge/morganaxproc-IIIse@1.8</purl>
 			<externalReferences>
 				<reference type="distribution">
 					<url>pkg:sourceforge/morganaxproc-IIIse@1.8?filename=MorganaXProc-IIIse-1.8/MorganaXProc-IIIse-1.8.zip</url>
 				</reference>
 			</externalReferences>
-			<hashes>
-				<hash alg="SHA-256">2db75008e9ff378289cebb77ceea78a846502286ec167f73e2d346193d53b7fe</hash>
-			</hashes>
-			<purl>pkg:sourceforge/morganaxproc-IIIse@1.8</purl>
 			<properties>
 				<property name="rootZip">MorganaXProc-IIIse-1.8</property>
 			</properties>
 		</component>
 		<component type="library" bom-ref="morganaxproc-1.6">
 			<name>morganaxproc</name>
+			<hashes>
+				<hash alg="SHA-256">94c226d39a899248372f1aaef5df2bbfd4ee6439aa2142fa7d3c64d67a590792</hash>
+			</hashes>
+			<purl>pkg:sourceforge/morganaxproc-IIIse@1.6.7</purl>
 			<externalReferences>
 				<reference type="distribution">
 					<url>pkg:sourceforge/morganaxproc-IIIse@1.6?filename=MorganaXProc-IIIse-1.6.7/MorganaXProc-IIIse-1.6.7.zip</url>
 				</reference>
 			</externalReferences>
-			<hashes>
-				<hash alg="SHA-256">94c226d39a899248372f1aaef5df2bbfd4ee6439aa2142fa7d3c64d67a590792</hash>
-			</hashes>
-			<purl>pkg:sourceforge/morganaxproc-IIIse@1.6.7</purl>
 			<properties>
 				<property name="rootZip">MorganaXProc-IIIse-1.6.7</property>
 			</properties>
 		</component>
 		<component type="library" bom-ref="morganaxproc-1.5">
 			<name>morganaxproc</name>
+			<hashes>
+				<hash alg="SHA-256">4e3ae095b9a566991342575da6c5afc6181b74da61707fcd57a508f24f28037a</hash>
+			</hashes>
+			<purl>pkg:sourceforge/morganaxproc-IIIse@1.5</purl>
 			<externalReferences>
 				<reference type="distribution">
 					<url>pkg:sourceforge/morganaxproc-IIIse@1.5?filename=MorganaXProc-IIIse-1.5/MorganaXProc-IIIse-1.5.zip</url>
 				</reference>
 			</externalReferences>
-			<hashes>
-				<hash alg="SHA-256">4e3ae095b9a566991342575da6c5afc6181b74da61707fcd57a508f24f28037a</hash>
-			</hashes>
-			<purl>pkg:sourceforge/morganaxproc-IIIse@1.5</purl>
-		</component>
-		<component>
-			<name>morganaxproc</name>
-			<externalReferences>
-				<reference type="distribution">
-					<url>pkg:sourceforge/morganaxproc-IIIse@1.5?filename=MorganaXProc-IIIse-1.5/MorganaXProc-IIIse-1.5.zip</url>
-				</reference>
-			</externalReferences>
-			<hashes>
-				<hash alg="SHA-256">4e3ae095b9a566991342575da6c5afc6181b74da61707fcd57a508f24f28037a</hash>
-			</hashes>
-			<purl>pkg:sourceforge/morganaxproc-IIIse@1.5</purl>
 		</component>
 		<component type="library" bom-ref="morganaxproc-1.2">
 			<name>morganaxproc</name>
+			<hashes>
+				<hash alg="SHA-256">2BA1C4A57488429C734D80C32E4CE242A4F5230CAC20D2592D786873DCEEFA97</hash>
+			</hashes>
+			<purl>pkg:sourceforge/morganaxproc-IIIse@1.2</purl>
 			<externalReferences>
 				<reference type="distribution">
 					<url>pkg:sourceforge/morganaxproc-IIIse@1.2?filename=MorganaXProc-IIIse-1.2/MorganaXProc-IIIse-1.2.zip</url>
 				</reference>
 			</externalReferences>
-			<hashes>
-				<hash alg="SHA-256">2BA1C4A57488429C734D80C32E4CE242A4F5230CAC20D2592D786873DCEEFA97</hash>
-			</hashes>
-			<purl>pkg:sourceforge/morganaxproc-IIIse@1.2</purl>
 		</component>
 		<!-- GitHub version -->
 		<component type="library" bom-ref="xmlresolver-gh">

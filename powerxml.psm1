@@ -2,10 +2,10 @@
 . "$PSScriptRoot\utilities.ps1"
 Import-Module "$PSScriptRoot/polyglot"
 
-Export-ModuleMember -Function Transform-PXXml
+Export-ModuleMember -Function Invoke-PXXml
 Export-ModuleMember -Function Get-PXClassPath
 Export-ModuleMember -Function Get-PXMultiXmlDocuments
-Export-ModuleMember -Function Parse-PXMimeMultipart
+Export-ModuleMember -Function ConvertFrom-PXMimeMultipart
 Export-ModuleMember -Function ConvertTo-PXNativeType
 Export-ModuleMember -Function ConvertTo-PXMimeMultipart
 Export-ModuleMember -Function Register-PXNamespace

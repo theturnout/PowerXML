@@ -168,16 +168,24 @@ function Copy-GitHubRelease {
                 else {
                     $downloadUrl = $asset.browser_download_url
                     Write-Host "Downloading $fileName from $downloadUrl..."
+                    # Download to a partial file so an interrupted download is never mistaken for a cached asset
+                    $partialFile = "$outFile.$([guid]::NewGuid().ToString('N')).partial"
                     $downloadParams = @{
                         Uri = $downloadUrl
-                        OutFile = $outFile
+                        OutFile = $partialFile
                         UseBasicParsing = $true
                         ErrorAction = "Stop"
                     }
-                    Invoke-WebRequest @downloadParams
+                    try {
+                        Invoke-WebRequest @downloadParams
+                        Move-Item -LiteralPath $partialFile -Destination $outFile -Force -ErrorAction Stop
+                    }
+                    finally {
+                        Remove-Item -LiteralPath $partialFile -Force -ErrorAction SilentlyContinue
+                    }
                     Write-Host "$fileName downloaded successfully.`n"
                 }
-                # Validate hash if expected
+                # Validate hash before anything is extracted
                 if ($ExpectedHashes.ContainsKey($fileName)) {
                     Test-FileHash -Path $outFile -ExpectedHash $ExpectedHashes[$fileName]
                 }
@@ -197,19 +205,31 @@ function Copy-GitHubRelease {
                     $extract = $false
                 }
                 if ($extract) {
-                    $extractParams = @{
-                        Path = $outFile
-                        DestinationPath = $libPath
-                        Force = $true
-                        ErrorAction = "Stop"
+                    # Extract into staging and publish the directory only on success
+                    $stagingDir = Join-Path $libPath "install-$(New-Guid)"
+                    $null = New-Item -ItemType Directory -Path $stagingDir -ErrorAction Stop
+                    try {
+                        $extractParams = @{
+                            Path = $outFile
+                            DestinationPath = $stagingDir
+                            Force = $true
+                            ErrorAction = "Stop"
+                        }
+                        Expand-Archive @extractParams
+                        # The release archives carry a wrapper directory named after the archive
+                        $stagedDir = Join-Path $stagingDir $fileNameWithoutExtension
+                        if (Test-Path -LiteralPath $stagedDir -PathType Container) {
+                            try {
+                                Move-Item -LiteralPath $stagedDir -Destination $directoryPath -ErrorAction Stop
+                            }
+                            catch {
+                                if (-not (Test-Path -LiteralPath $directoryPath -PathType Container)) { throw }
+                            }
+                        }
                     }
-                    Expand-Archive @extractParams
-                    #TODO get actual version if "latest"                    
-                    # Check if the ZIP file was already extracted
-                    # Pwsh does not generate a wrapper, so this will be specific to the artifact,
-                    # thankfully, MorganaXProc and xmlcalbash both have a directory with the same name as the ZIP file.
-                    # can have existing directory with same name as ZIP file
-                    $fileNameWithoutExtension = [System.IO.Path]::GetFileNameWithoutExtension($fileName)
+                    finally {
+                        Remove-Item -LiteralPath $stagingDir -Recurse -Force -ErrorAction SilentlyContinue
+                    }
                 }
                 $directoryExists = Test-Path $directoryPath -PathType Container
                 if ($directoryExists) {

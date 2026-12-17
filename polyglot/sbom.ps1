@@ -53,6 +53,27 @@ function Test-SBOM {
             $errorList = $validationErrors -join "`n"
             throw "SBOM schema validation failed:`n$errorList"
         }
+
+        # Schema validity does not cover cross-references: every composition
+        # dependency must resolve to a component (bom-ref uniqueness is enforced
+        # by the schema itself).
+        $nsm = New-Object System.Xml.XmlNamespaceManager($sbom.NameTable)
+        $nsm.AddNamespace("cdx", $sbom.DocumentElement.NamespaceURI)
+        $semanticErrors = [System.Collections.Generic.List[string]]::new()
+        $componentRefs = [System.Collections.Generic.HashSet[string]]::new()
+        foreach ($node in $sbom.SelectNodes("//cdx:component[@bom-ref]", $nsm)) {
+            $null = $componentRefs.Add($node.GetAttribute("bom-ref"))
+        }
+        foreach ($dep in $sbom.SelectNodes("//cdx:composition/cdx:dependencies/cdx:dependency", $nsm)) {
+            $ref = $dep.GetAttribute("ref")
+            if (-not $componentRefs.Contains($ref)) {
+                $compositionRef = $dep.ParentNode.ParentNode.GetAttribute("bom-ref")
+                $semanticErrors.Add("Composition '$compositionRef' references unknown component '$ref'.")
+            }
+        }
+        if ($semanticErrors.Count -gt 0) {
+            throw "SBOM semantic validation failed:`n$($semanticErrors -join "`n")"
+        }
     }
 
     return $true

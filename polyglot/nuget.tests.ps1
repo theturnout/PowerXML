@@ -241,3 +241,124 @@ Describe 'Get-PXNuGetTargetFramework' {
         Get-PXNuGetTargetFramework | Should -Match '^net\d+\.0$'
     }
 }
+
+Describe "NuGet marker framework invalidation" {
+	BeforeEach {
+		$script:OriginalFramework = $env:POWERXML_NUGET_FRAMEWORK
+		$script:Repo = Join-Path -Path $TestDrive -ChildPath "framework-$(New-Guid)"
+		$directoryParams = @{
+			Path = $script:Repo
+			ItemType = "Directory"
+			ErrorAction = "Stop"
+		}
+
+		$null = New-Item @directoryParams
+		Mock Test-PXNuGetProvider -ModuleName polyglot { return $true }
+		Mock Install-PXNuGetPackage -ModuleName polyglot {
+			New-FakeGlobalPackage -PackagesDir $env:NUGET_PACKAGES -Id "RootLib" -Version "1.0.0"
+			New-FakeGlobalPackage -PackagesDir $env:NUGET_PACKAGES -Id "J2N" -Version "2.0.0"
+		}
+	}
+
+	AfterEach {
+		$env:POWERXML_NUGET_FRAMEWORK = $script:OriginalFramework
+	}
+
+	It "Resolves again when the target framework changes" {
+		$arguments = @{
+			Name = "RootLib"
+			Version = "1.0.0"
+			LocalRepository = $script:Repo
+		}
+		$env:POWERXML_NUGET_FRAMEWORK = "net8.0"
+		$null = Resolve-NuGetDependencies @arguments
+		$env:POWERXML_NUGET_FRAMEWORK = "net10.0"
+		$paths = @(Resolve-NuGetDependencies @arguments)
+
+		$paths.Count | Should -Be 1
+		Should -Invoke Install-PXNuGetPackage -ModuleName polyglot -Times 2 -Exactly
+		$markerPath = Join-Path -Path $script:Repo -ChildPath "RootLib-1.0.0.deps.json"
+		$marker = Get-Content -LiteralPath $markerPath -Raw | ConvertFrom-Json
+		$marker.framework | Should -Be "net10.0"
+	}
+
+	It "Rejects legacy markers without a framework" {
+		$markerPath = Join-Path -Path $script:Repo -ChildPath "old.deps.json"
+		Set-Content -LiteralPath $markerPath -Value '{"dependencies":[]}'
+		$result = Get-PXNuGetMarkerDependencies -MarkerPath $markerPath -LocalRepository $script:Repo
+		$result.Complete | Should -BeFalse
+	}
+
+	It "Warns and re-resolves a malformed marker" {
+		$markerPath = Join-Path -Path $script:Repo -ChildPath "broken.deps.json"
+		Set-Content -LiteralPath $markerPath -Value "{"
+		$arguments = @{
+			MarkerPath = $markerPath
+			LocalRepository = $script:Repo
+			WarningVariable = "warnings"
+			WarningAction = "SilentlyContinue"
+		}
+		$result = Get-PXNuGetMarkerDependencies @arguments
+		$result.Complete | Should -BeFalse
+		$warnings | Should -Match "Cannot read NuGet dependency marker"
+	}
+}
+
+Describe "Required NuGet dependency closure" {
+	BeforeEach {
+		$script:Repo = Join-Path -Path $TestDrive -ChildPath "required-nuget-$(New-Guid)"
+		$script:DependencyDir = Join-Path -Path $script:Repo -ChildPath "Antlr4.Runtime.Standard-4.13.1"
+		$directoryParams = @{
+			Path = $script:Repo
+			ItemType = "Directory"
+			ErrorAction = "Stop"
+		}
+		$null = New-Item @directoryParams
+		$script:Purl = ConvertFrom-PkgUri "pkg:nuget/PhoenixmlDb.Xslt@2.9.0"
+		$script:PackagePath = Join-Path -Path $script:Repo -ChildPath "PhoenixmlDb.Xslt-2.9.0.nupkg"
+		Set-Content -LiteralPath $script:PackagePath -Value "fixture"
+		Mock Invoke-WebRequest -ModuleName polyglot {}
+		Mock Resolve-NuGetDependencies -ModuleName polyglot { return @() }
+	}
+
+	It "Keeps the optional NuGet fallback for other compositions" {
+		$params = @{
+			Purl = $script:Purl
+			LocalRepository = $script:Repo
+		}
+		$paths = @(Get-PackageFromPurl @params)
+
+		$paths | Should -Contain $script:PackagePath
+	}
+
+	It "Throws when a caller requires a complete closure and the marker is absent" {
+		$params = @{
+			Purl = $script:Purl
+			LocalRepository = $script:Repo
+			RequireNuGetDependencies = $true
+		}
+		{ Get-PackageFromPurl @params } | Should -Throw "*dependency resolution did not complete*"
+	}
+
+	It "Accepts a completed closure when a caller requires it" {
+		$markerPath = Join-Path -Path $script:Repo -ChildPath "PhoenixmlDb.Xslt-2.9.0.deps.json"
+		$null = New-Item -Path $script:DependencyDir -ItemType Directory
+		$marker = @{
+			name = "PhoenixmlDb.Xslt"
+			version = "2.9.0"
+			framework = Get-PXNuGetTargetFramework
+			dependencies = @(@{ name = "Antlr4.Runtime.Standard"; version = "4.13.1" })
+		}
+		$marker | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $markerPath
+		Mock Resolve-NuGetDependencies -ModuleName polyglot { return @($script:DependencyDir) }
+		$params = @{
+			Purl = $script:Purl
+			LocalRepository = $script:Repo
+			RequireNuGetDependencies = $true
+		}
+
+		$paths = @(Get-PackageFromPurl @params)
+		$paths | Should -Contain $script:PackagePath
+		$paths | Should -Contain $script:DependencyDir
+	}
+}

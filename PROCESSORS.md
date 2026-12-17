@@ -4,7 +4,11 @@ PowerXML currently supports `XslCompiledTransform` (XSLT 1.0), MSXML 6.0 (XSLT 1
 
 ## Access Methods
 
-Every processor is reached through `Transform-PXXml`. The `-Processing` parameter selects the technology (`xslt` or `xproc`), the `-Processor` parameter selects the engine, and additional libraries are resolved automatically by PolyglotPM where noted. For example, XSLT processing gives access to .NET engines, while XProc processing gives access to Java engines.
+Every processor is reached through `Invoke-PXXml`. The `-Processing` parameter selects the technology (`xslt` or `xproc`), the `-Processor` parameter selects the engine, and additional libraries are resolved automatically by PolyglotPM where noted. For example, XSLT processing gives access to .NET engines, while XProc processing gives access to Java engines.
+
+Examples assume PowerXML is imported from the repository root with
+`Import-Module ./powerxml.psd1 -Force`. XProc requires Java 17 or newer on
+`PATH`; Phoenixml requires PowerShell 7.4+ on .NET 8+ and `AnyPackage.NuGet`.
 
 Supported today:
 
@@ -15,10 +19,13 @@ Supported today:
 | AltovaXML Community | XSLT (`altova`) | Windows COM | altovaxml (installer) |
 | xsltproc (libxslt) | XSLT (`xsltproc`) | native CLI | xsltproc on PATH |
 | PhoenixmlDb.Xslt | XSLT (`phoenixml`) | .NET, in-process | NuGet: PhoenixmlDb.Core, .XQuery, .Xslt (auto-resolved) |
-| XML Calabash 3 | XProc (`xmlcalabash`) | Java | SBOM composition (e.g. `xmlcalabash-3.0.40`) |
-| MorganaXProc IIIse | XProc (`morganaxproc`) | Java | SBOM composition (e.g. `morganaxproc-1.8.2`) |
+| XML Calabash 3 | XProc (`xmlcalabash`) | Java | SBOM composition (e.g. `xmlcalabash-3.0.54`) |
+| MorganaXProc IIIse | XProc (`morganaxproc`) | Java | SBOM composition (e.g. `morganaxproc-1.8.18`) |
 
 Candidates from the processor survey (detailed in the sections below):
+
+The candidate CLI examples are illustrative, not PowerXML commands; replace
+their input/output paths and install or build the named processor before use.
 
 | Processor | Processing | Addl libraries | Notes |
 |-----------|-------------|----------------|-------|
@@ -41,7 +48,7 @@ PowerXML performs no selection: Calabash implements `p:invisible-xml` internally
 
 ### MorganaXProc
 
-MorganaXProc loads iXML engines through connector classes declared in its configuration. The auto-generated config from `Get-PXAutoConfig` (`xproc.ps1`) registers both known connectors, in this order:
+MorganaXProc loads iXML engines through connector classes declared in its configuration. The auto-generated config from the exported `Get-PXMorganaAutoConfig` function registers both known connectors, in this order:
 
 1. `com.xml_project.morganaxproc3.ninemlConnector.NineMLConnector` — requires the `org.nineml` coffeefilter/coffeegrinder jars
 2. `com.xml_project.morganaxproc3.markupblitzConnector.MarkupBlitzConnector` — requires the `de.bottlecaps` markup-blitz jar
@@ -58,9 +65,10 @@ The two engines are not strictly interchangeable — they track different NineML
 Explicit `-Configuration` entries always win over the auto-detected defaults:
 
 ```powershell
-Transform-PXXml `
+Invoke-PXXml `
     -Processor "morganaxproc" `
-    -Pipeline "./date.xpl" `
+    -PackageResolution @{ TargetComposition = "oscal" } `
+    -Pipeline "./test_data/ixml.xpl" `
     -Configuration @{ "ixml-connector" = "com.xml_project.morganaxproc3.markupblitzConnector.MarkupBlitzConnector" }
 ```
 

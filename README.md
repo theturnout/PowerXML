@@ -15,10 +15,11 @@ PowerXML provides a unified interface for executing XML transformations from Pow
 - MSXML 6.0 COM (Windows only, XSLT 1.0)
 - AltovaXML Community COM (Windows only, XSLT 2.0, Schema-aware)
 - [xsltproc](https://man.freebsd.org/cgi/man.cgi?query=xsltproc&sektion=1&manpath=FreeBSD+5.2.1-RELEASE+and+Ports) (libxslt, XSLT 1.0)
+- [PhoenixmlDb.Xslt](https://phoenixml.dev/) (PowerShell Core on .NET 8+, XSLT 3.0/4.0)
 
 ## Features
 
-- **Unified API** – Single `Transform-PXXml` CmdLet supports both XProc and XSLT processing
+- **Unified API** – Single `Invoke-PXXml` CmdLet supports both XProc and XSLT processing
 - **Composition Registry** – Register, select, and inspect software compositions per session; resolved paths are cached so PolyglotPM runs once per composition instead of on every call
 - **Direct Step Execution** – Run a single XProc step (e.g. `-Step "p:xslt"`) without writing a pipeline; XML Calabash runs steps natively, MorganaXProc uses a synthesized wrapper
 - **Flexible Input** – Accept file paths, URIs, Package URLs, XML strings, or .NET XML objects as input
@@ -33,6 +34,12 @@ PowerXML provides a unified interface for executing XML transformations from Pow
 - Windows PowerShell or [PowerShell Core 7.5+](https://learn.microsoft.com/en-us/powershell/scripting/install/installing-powershell?view=powershell-7.5) 
 - [Java JDK 17](https://learn.microsoft.com/en-us/java/openjdk/download)+ (for XProc processors)
 
+Phoenixml additionally requires PowerShell 7.4+ on .NET 8+ and the
+`AnyPackage.NuGet` resolver; it does not support Windows PowerShell 5.1.
+See [Phoenixml setup and runtime support](USAGE.md#phoenixml-setup-and-runtime-support).
+Hosted PowerShell environments, and which processors run in each, are in
+[Runtime compatibility](COMPATIBILITY.md).
+
 ## Installation
 
 ### From GitHub Repository
@@ -41,11 +48,13 @@ PowerXML provides a unified interface for executing XML transformations from Pow
 # Clone the repository
 git clone https://github.com/theturnout/PowerXML.git
 
-# Import the module
-Import-Module ./powerxml.psm1 -Force
+# Run from the repository root and import the manifest
+Set-Location ./PowerXML
+Import-Module ./powerxml.psd1 -Force
 ```
 
-Future releases will be available via package manager.
+XProc examples require Java 17 or newer on `PATH`. XSLT engine prerequisites
+are listed in [Runtime compatibility](COMPATIBILITY.md).
 
 ### From PowerShell Gallery
 
@@ -53,21 +62,31 @@ Future releases will be available via package manager.
 Install-Module -Name powerxml -Scope CurrentUser
 ```
 
+The published package includes the module runtime, SBOM, CycloneDX schema,
+license, and user documentation. It excludes `test_data`, test scripts, and
+the test harness. Examples using `./test_data` below are runnable from a
+repository checkout; clone the repository or substitute your own pipeline,
+stylesheet, and input files when using the installed package.
+
 ## Quick Start
 
 ### XProc Pipeline
 
 ```powershell
 # Run a simple XProc pipeline
-Transform-PXXml -Pipeline "./test_data/helloWorld.xpl"
+$resolution = @{ TargetComposition = "pester-tests" }
+Invoke-PXXml -PackageResolution $resolution `
+    -Pipeline "./test_data/helloWorld.xpl"
 
 # With input and output ports
-Transform-PXXml -Pipeline "./test_data/xmlpassthru.xpl" `
+Invoke-PXXml -PackageResolution $resolution `
+    -Pipeline "./test_data/xmlpassthru.xpl" `
     -InPort @{ source = "./test_data/order.xml" } `
-    -OutPort @{ result = "./test_data/out/order-total.out.xml" }
+    -OutPort @{ result = (Join-Path $env:TEMP "powerxml-order-total.xml") }
 
 # Pass options to the pipeline
-Transform-PXXml -Pipeline "./test_data/optionalHelloWorld.xpl" `
+Invoke-PXXml -PackageResolution $resolution `
+    -Pipeline "./test_data/optionalHelloWorld.xpl" `
     -Options @{ name = "World" }
 ```
 
@@ -75,15 +94,15 @@ Transform-PXXml -Pipeline "./test_data/optionalHelloWorld.xpl" `
 
 ```powershell
 # Using .NET XSLT processor
-Transform-PXXml -Processing "xslt" -Processor "dotnet" `
+Invoke-PXXml -Processing "xslt" -Processor "dotnet" `
     -Pipeline "./test_data/hello.xsl" `
     -InPort @{ source = "./test_data/order.xml" }
 
 # Using MSXML (Windows)
-Transform-PXXml -Processing "xslt" -Processor "msxml" `
+Invoke-PXXml -Processing "xslt" -Processor "msxml" `
     -Pipeline "./test_data/hello.xsl" `
     -InPort @{ source = "./test_data/order.xml" } `
-    -OutPort @{ result = "./test_data/out/hello.out.xml" }
+    -OutPort @{ result = (Join-Path $env:TEMP "powerxml-hello.xml") }
 ```
 
 ### Working with XML Objects
@@ -91,20 +110,20 @@ Transform-PXXml -Processing "xslt" -Processor "msxml" `
 ```powershell
 # Pass .NET XML object as pipeline
 [xml]$pipeline = Get-Content "./test_data/helloWorld.xpl" -Raw
-Transform-PXXml -Pipeline $pipeline
+Invoke-PXXml -Pipeline $pipeline
 
 # Pass XML string as input
 $xmlInput = "<root><item>Hello</item></root>"
-Transform-PXXml -Pipeline "./test_data/xmlpassthru.xpl" `
+Invoke-PXXml -Pipeline "./test_data/xmlpassthru.xpl" `
     -InPort @{ source = $xmlInput }
 ```
 See [USAGE.md](USAGE.md) for more examples and advanced usage scenarios.
 
 ## API Reference
 
-### Transform-PXXml
+### Invoke-PXXml
 
-Main function for XML transformations. Full documentation available via `Get-Help Transform-PXXml`.
+Main function for XML transformations. Full documentation available via `Get-Help Invoke-PXXml`.
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
@@ -112,17 +131,35 @@ Main function for XML transformations. Full documentation available via `Get-Hel
 | `-Step` | string | Run an XProc step directly, e.g. `p:xslt` or unprefixed `identity`; bound ports become the step's ports |
 | `-Processing` | string | Processing type: `xproc` (default) or `xslt` |
 | `-Processor` | string | Processor to use: `xmlcalabash`, `morganaxproc`, `dotnet`, `msxml`, `altova`, `xsltproc`, `phoenixml` |
+| `-InputObject` | XML object | Pipeline input; each record starts one transformation |
 | `-InPort` | hashtable/string/xml | Input port bindings: `@{ portName = "./test_data/order.xml" }`; a single value binds to the pipeline's primary input port |
-| `-OutPort` | hashtable/string | Output port bindings: `@{ portName = "./test_data/out/order-total.out.xml" }`; a single value binds to the pipeline's primary output port |
+| `-OutPort` | hashtable/string | Output port bindings: `@{ portName = (Join-Path $env:TEMP "result.xml") }`; a single value binds to the pipeline's primary output port |
 | `-Options` | hashtable | Literal XProc options (strings, booleans, numbers), or existing XSLT parameter bindings |
 | `-OptionExpressions` | hashtable | XProc only: explicit XPath option expressions; evaluated without a context item |
-| `-PackageResolution` | hashtable | Dependency resolution settings: `SbomPath`, `TargetComposition`, `GetLatest`, `AdditionalPackages`, `ValidateSbom`; when omitted, the session default composition (see `Select-PXComposition`) is used |
+| `-PackageResolution` | hashtable | Dependency resolution settings: `SbomPath`, `TargetComposition`, `GetLatest`, `AdditionalPackages`, `ValidateSbom`; when omitted, the session default or bundled SBOM defaults apply |
 | `-Namespace` | hashtable | Namespace bindings: `@{ prefix = "uri" }` |
 | `-Catalog` | string | XML catalog file path |
 | `-Passthrough` | array | Arguments passed directly to the processor |
 | `-PassthroughJava` | array | Arguments passed to the JVM |
+| `-MergeOutput` | bool | Include processor stderr with output (default `true`) |
+| `-Configuration` | hashtable/string | XProc processor configuration as settings or an existing file |
+| `-CollectOutput` | switch | XProc only: include documents written to bound output files in the returned result |
 | `-MultiplexOutput` | string | XProc only: write all outputs (STDOUT + bound ports) to one multipart/mixed file with `X-Port` headers |
 | `-ClassPath` | string | XProc only: a ready-made Java classpath used verbatim, bypassing PolyglotPM dependency resolution |
+
+The PowerXML module exports `Invoke-PXXml`; `Register-PXComposition`,
+`Unregister-PXComposition`, `Get-PXComposition`, and `Select-PXComposition`;
+`Register-PXNamespace`, `Unregister-PXNamespace`, and `Get-PXNamespace`; and
+the helpers `Get-PXClassPath`, `Get-PXMultiXmlDocuments`,
+`Get-PXMorganaAutoConfig`, `ConvertTo-PXXmlConfig`, `ConvertTo-PXMimeMultipart`,
+`ConvertFrom-PXMimeMultipart`, and `ConvertTo-PXNativeType`. Polyglot
+package-manager commands such as `Test-Composition` require importing
+`polyglot/polyglot.psm1` separately.
+
+**Command-name migration:** before 1.0, `Transform-PXXml` was renamed to
+`Invoke-PXXml`, and `Parse-PXMimeMultipart` was renamed to
+`ConvertFrom-PXMimeMultipart`. Update scripts to use the new names; no
+compatibility aliases are exported for the old names.
 
 For both XProc processors, `Options = @{ name = "John" }` supplies the string `John`, while `OptionExpressions = @{ name = "concat('Jo', 'hn')" }` evaluates XPath. Strings are never inferred to be expressions: `"5 + 3"`, `"?5 + 3"`, and `"'John'"` remain literal strings. Numbers and booleans retain their value types. Nulls, arrays, maps, and other objects are rejected in `Options`; use explicit expressions for values such as `()`, `(1, 2)`, or `map { 'key': 'value' }`.
 
@@ -140,11 +177,13 @@ Calabash text output separators vary with temporary-path length. PowerXML recogn
 
 On Windows PowerShell 5.1, merged Java stderr is collected as diagnostic output rather than terminating a successful run. Processor failures are determined by the process exit code, and dependency classpaths use absolute JAR paths on every host.
 
-`Copy-GitHubRelease` uses `GITHUB_TOKEN`, when set, for release metadata requests to `https://api.github.com`. CI supplies its read-only Actions token to integration tests to avoid anonymous API rate limits. The token is not sent to asset downloads or custom API hosts. Download failures propagate as errors.
+The nested Polyglot package manager uses `GITHUB_TOKEN`, when set, for GitHub
+release metadata requests. Its package-manager commands are not exported by
+the PowerXML module; import `polyglot/polyglot.psm1` to use them directly.
 
 ### Composition Registry
 
-Session-scoped software compositions, used by `Transform-PXXml` when no `-PackageResolution` is given (explicit entries take precedence). Compositions resolve once and cache their paths:
+Session-scoped software compositions, used by `Invoke-PXXml` when no `-PackageResolution` is given (explicit entries take precedence). Compositions resolve once and cache their paths:
 
 ```powershell
 Register-PXComposition -Name "my-tests" -TargetComposition "pester-tests"
@@ -155,12 +194,14 @@ Unregister-PXComposition -Name "my-tests"
 
 ### Namespace Registry
 
-Session-scoped namespace declarations, merged into every `Transform-PXXml` XProc invocation (explicit `-Namespace` entries take precedence):
+Session-scoped namespace declarations, merged into every `Invoke-PXXml` XProc invocation (explicit `-Namespace` entries take precedence):
 
 ```powershell
-Register-PXNamespace -Prefix "pre" -Uri "http://example.com/pre"
+Register-PXNamespace -Prefix "opt" -Uri "urn:powerxml:options"
 Get-PXNamespace
-Unregister-PXNamespace -Prefix "pre"
+Invoke-PXXml -Pipeline "./test_data/option-values.xpl" `
+    -Options @{ "opt:label" = "registered namespace" }
+Unregister-PXNamespace -Prefix "opt"
 ```
 
 ## Dependency Management
@@ -183,23 +224,27 @@ The SBOM defines named "compositions" that group dependencies for specific use c
 <composition bom-ref="pester-tests">
     <aggregate>complete</aggregate>
     <dependencies>
-        <dependency ref="xmlcalabash-3.0.40"/>
-        <dependency ref="morganaxproc-1.8.2"/>
+        <dependency ref="xmlcalabash-3.0.54"/>
+        <dependency ref="morganaxproc-1.8.18"/>
     </dependencies>
 </composition>
 ```
 
-Use the `-TargetComposition` parameter to select a composition:
+Select a composition through `-PackageResolution`:
 
 ```powershell
-Transform-PXXml -Pipeline "./test_data/helloWorld.xpl" -TargetComposition "pester-tests"
+Invoke-PXXml -PackageResolution @{ TargetComposition = "pester-tests" } `
+    -Pipeline "./test_data/helloWorld.xpl"
 ```
 
 ### Validating Compositions
 
-To verify that a composition's dependencies are present in the local repository and still match their SBOM hashes, without downloading anything:
+`Test-Composition` belongs to the nested Polyglot module, not the public
+PowerXML exports. Import that module explicitly to verify a composition without
+downloading anything:
 
 ```powershell
+Import-Module ./polyglot/polyglot.psm1 -Force
 Test-Composition -SbomPath "./sbom.xml" -TargetComposition "pester-tests"
 ```
 
@@ -209,7 +254,7 @@ Test-Composition -SbomPath "./sbom.xml" -TargetComposition "pester-tests"
 PowerXML/
 ├── powerxml.psm1       # Module definition
 ├── powerxml.psd1       # Module manifest
-├── powerxml.ps1        # Core Transform-PXXml function
+├── powerxml.ps1        # Core Invoke-PXXml function
 ├── xproc.ps1           # XProc processor wrappers (XML Calabash, Morgana)
 ├── xslt.ps1            # XSLT processor wrappers (.NET, MSXML, Altova, xsltproc)
 ├── utilities.ps1       # MIME parsing, type conversion, helpers
@@ -240,13 +285,37 @@ Run the unit/local-processor suite without network-dependent processor tests:
 pwsh ./test-harness.ps1 -Suite Unit -NoCoverage
 ```
 
+On Windows, run that same baseline on Windows PowerShell 5.1 as well:
+
+```powershell
+powershell -NoProfile -File .\test-harness.ps1 -Suite Unit -NoCoverage
+```
+
+The PowerShell Core unit run passes with 402 passed, 0 failed, and 5 skipped.
+Those skips are the Windows PowerShell-only prerequisite check, three
+real-network-only cases, and a Phoenixml type-already-loaded guard. The
+Windows PowerShell 5.1 run passes with 373 passed, 0 failed, and 34 skipped.
+Its additional skips include Core-only Phoenixml and CI-workflow validation
+cases.
+Skipped tests are reported rather than silently omitted.
+
 Run the integration files separately (Java 17 and network access are required):
 
 ```powershell
 pwsh ./test-harness.ps1 -Suite Integration -NoCoverage
 ```
 
-The integration suite contains `powerxml.tests.ps1` and `polyglot.integration.tests.ps1`; the remaining root and Polyglot test files form the unit suite. Some unit tests exercise locally installed optional processors and explicitly skip when those processors are unavailable. `-NoCache` uses a fresh dependency repository that is removed after the run. Reports default to `test_out`; use `-OutputPath` to change this. Coverage excludes tests and build output.
+The integration suite contains `powerxml.tests.ps1`, `polyglot.integration.tests.ps1`, and `phoenixml.integration.tests.ps1`; the remaining root and Polyglot test files form the unit suite. Some unit tests exercise locally installed optional processors and explicitly skip when those processors are unavailable. `-NoCache` uses a fresh dependency repository that is removed after the run. Reports default to `test_out`; use `-OutputPath` to change this. Coverage excludes tests and build output.
+
+The 1.0 baseline work found and fixed a processor-scoping regression: NuGet
+dependency resolution is required for Phoenixml, but remains optional for
+other compositions that may list Phoenixml packages. This keeps unrelated
+XProc compositions from requiring the Phoenixml resolver. The Phoenixml mock
+package also uses a process-isolated directory so concurrent PowerShell hosts
+cannot select stale framework folders, and the harness selection assertion
+includes the additional Phoenixml integration file. Existing tests use the
+current `Get-PXMultiXmlDocuments` name and real XProc step fixtures; archive
+and NuGet fixtures pass on both Windows shells.
 
 The [CI workflow](.github/workflows/ci.yml) runs both suites on Linux, macOS, Windows PowerShell Core, and Windows PowerShell 5.1 for pull requests and pushes to `develop`. Analyzer errors block the build; warnings are reported while existing debt is addressed. To run all validation without publishing, select **Actions > CI > Run workflow** and choose a branch or tag. Manual runs never publish.
 

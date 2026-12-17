@@ -141,6 +141,8 @@ function Merge-AdditionalPackages {
   One or more Package URL strings to merge into the SBOM. Matching components
   (same type/namespace/name) have their version replaced and hashes removed.
   Non-matching purls are added as new components.
+.PARAMETER RequireNuGetDependencies
+  Fails if any NuGet component does not have a complete, validated dependency closure.
 .OUTPUTS
   A list of objects containing the PURL and local path of each downloaded package.
 #>
@@ -152,7 +154,8 @@ function Copy-SoftwareComposition {
     [string] $LocalRepository = (Get-LocalRepositoryPath),
     [switch] $GetLatest,
     [string[]] $AdditionalPackages,
-    [switch] $ValidateSbom
+    [switch] $ValidateSbom,
+	[switch] $RequireNuGetDependencies
   )
 
   # Load existing SBOM or create an interstitial one from AdditionalPackages
@@ -160,8 +163,7 @@ function Copy-SoftwareComposition {
     $file = Resolve-Path $SbomPath
     [xml]$xmlContent = Get-Content -Path $file
     if (-not (Test-SBOM $xmlContent -ValidateSchema:$ValidateSbom)) {
-      Write-Host "Fatal: Invalid SBOM file $SbomPath" -ForegroundColor Red
-      exit 1
+      throw "Invalid SBOM file '$SbomPath'."
     }
   }
   elseif ($AdditionalPackages) {
@@ -214,8 +216,7 @@ function Copy-SoftwareComposition {
     $cur = $_.ref
     $currentComposition = $bom.components.component | Where-Object { $_."bom-ref" -eq $cur }
     if (!$currentComposition) {
-      Write-Host "Warning: Component with bom-ref $cur not found in SBOM components list" -ForegroundColor Yellow
-      continue
+      throw "Component with bom-ref '$cur' referenced by composition '$($composition."bom-ref")' was not found in SBOM '$SbomPath'."
     }
     # pull the distribution version preferentially over the pkg mgr version
     $distribution = $currentComposition.externalReferences.reference.url
@@ -256,7 +257,14 @@ function Copy-SoftwareComposition {
 
     $Purl = ConvertFrom-PkgUri($purlString)
     # Download the package
-    $downloadResult = Get-PackageFromPurl -Purl $Purl -LocalRepository $LocalRepository
+	$downloadParams = @{
+		Purl = $Purl
+		LocalRepository = $LocalRepository
+	}
+	if ($RequireNuGetDependencies) {
+		$downloadParams.RequireNuGetDependencies = $true
+	}
+	$downloadResult = Get-PackageFromPurl @downloadParams
 
     # Extract SBOM-level metadata for post-processing
     $zipRoot = ($currentComposition.properties.property | Where-Object { $_.name -eq "rootZip" }).InnerText
@@ -529,6 +537,8 @@ function Test-Composition {
 Downloads a package and its dependencies based on the provided Package URL (PURL)
 .PARAMETER Purl
 The Package URL object representing the package to download.
+.PARAMETER RequireNuGetDependencies
+Fails if the NuGet dependency closure is incomplete; defaults to the optional fallback.
 .RETURNS
 A object with the Purl and local path of the downloaded package.
   #>
@@ -536,7 +546,8 @@ function Get-PackageFromPurl {
   param(
     [Parameter(Mandatory = $true)]
     $Purl,
-    [string] $LocalRepository = (Get-LocalRepositoryPath)
+    [string] $LocalRepository = (Get-LocalRepositoryPath),
+	[switch] $RequireNuGetDependencies
   )
 
   $paths = @()
@@ -570,6 +581,7 @@ function Get-PackageFromPurl {
       if ($currentPaths) {
         $paths += $currentPaths
       }
+      $paths = @($paths | Select-Object -Unique)
     }
     Write-Verbose "Maven dependencies downloaded to: $LocalRepository"
   }
@@ -646,12 +658,22 @@ function Get-PackageFromPurl {
     # mirroring the Maven POM walk in the maven branch above
     $dependencyPaths = Resolve-NuGetDependencies -Name $name -Version $version `
       -LocalRepository $LocalRepository
+	if ($RequireNuGetDependencies) {
+		$markerPath = Join-Path -Path $LocalRepository -ChildPath "$name-$version.deps.json"
+		$marker = if (Test-Path -LiteralPath $markerPath -PathType Leaf) {
+			Get-PXNuGetMarkerDependencies -MarkerPath $markerPath -LocalRepository $LocalRepository
+		}
+		else { @{ Complete = $false } }
+		if (-not $marker.Complete) {
+			throw "NuGet dependency resolution did not complete for '$name $version'. Check the AnyPackage.NuGet warning and NuGet connectivity, then retry."
+		}
+	}
     if ($dependencyPaths) {
       $paths += $dependencyPaths
     }
   }
   else {
-    Write-Host "$($Purl.Type) not supported yet" -ForegroundColor Yellow				
+    throw "Package URL type '$($Purl.Type)' is not supported."
   }
   return $paths
 }
@@ -666,8 +688,7 @@ function Get-LocalRepositoryPath {
       Write-Verbose "Created local repository at '$path'."
     }
     catch {
-      Write-Error "Failed to create local repository at '$path': $($_.Exception.Message)"
-      return $path
+      throw "Failed to create local repository at '$path': $($_.Exception.Message)"
     }
   }
   # Resolve PSDrive paths (e.g. TestDrive:\) to real filesystem paths
