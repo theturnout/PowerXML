@@ -720,9 +720,12 @@ function Invoke-PXXml {
                         # Decoded bytes keep the document's declared encoding intact
                         [System.IO.File]::WriteAllBytes($partFile, [byte[]](Get-PXMimePartBytes -MimePart $mimePart))
                     }
-                    else {
+                    elseif ($mediaType -match '^text/|^application/json$|^application/.*\+json$') {
                         $partText = Get-PXMimePartText -MimePart $mimePart
                         [System.IO.File]::WriteAllText($partFile, $partText, (New-Object System.Text.UTF8Encoding($false)))
+                    }
+                    else {
+                        [System.IO.File]::WriteAllBytes($partFile, [byte[]](Get-PXMimeBinaryBytes -MimePart $mimePart -MimeType $mediaType))
                     }
                     if ($expandedInPort.ContainsKey($partPort)) {
                         $existing = $expandedInPort[$partPort]
