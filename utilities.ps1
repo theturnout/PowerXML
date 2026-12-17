@@ -407,9 +407,14 @@ function ConvertTo-PXNativeType {
                         $xmlDoc.LoadXml($content)
                     }
                     else {
-                        # Load from bytes so the XML declaration's encoding applies
-                        $stream = [System.IO.MemoryStream]::new([byte[]](Get-PXMimePartBytes -MimePart $MimePart))
-                        try { $xmlDoc.Load($stream) } finally { $stream.Dispose() }
+                        if ($headers['Content-Type'] -match '(?:^|;)\s*charset\s*=') {
+                            $xmlDoc.LoadXml((Get-PXMimePartText -MimePart $MimePart))
+                        }
+                        else {
+                            # Without a MIME charset, let XML detect its byte encoding.
+                            $stream = [System.IO.MemoryStream]::new([byte[]](Get-PXMimePartBytes -MimePart $MimePart))
+                            try { $xmlDoc.Load($stream) } finally { $stream.Dispose() }
+                        }
                     }
                     return $xmlDoc
                 }
