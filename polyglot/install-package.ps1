@@ -103,7 +103,9 @@ function Publish-StagedPackage {
         [string] $Target
     )
     try {
-        Move-Item -LiteralPath $Source -Destination $Target -ErrorAction Stop
+        $sourcePath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Source)
+        $targetPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Target)
+        [System.IO.Directory]::Move($sourcePath, $targetPath)
     }
     catch {
         if (Test-Path -LiteralPath $Target -PathType Container) {
