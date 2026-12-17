@@ -169,7 +169,7 @@ function Copy-GitHubRelease {
                     $downloadUrl = $asset.browser_download_url
                     Write-Host "Downloading $fileName from $downloadUrl..."
                     # Download to a partial file so an interrupted download is never mistaken for a cached asset
-                    $partialFile = "$outFile.partial"
+                    $partialFile = "$outFile.$([guid]::NewGuid().ToString('N')).partial"
                     $downloadParams = @{
                         Uri = $downloadUrl
                         OutFile = $partialFile
