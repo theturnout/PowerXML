@@ -278,7 +278,7 @@ function ConvertFrom-PXQuotedPrintable {
     while ($i -lt $text.Length) {
         $c = $text[$i]
         if ($c -eq '=') {
-            if ($text.Substring($i) -match '^=\r?\n') {
+            if ($text.Substring($i, [Math]::Min(3, $text.Length - $i)) -match '^=\r?\n') {
                 # Soft line break
                 $i += $matches[0].Length
                 continue
