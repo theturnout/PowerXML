@@ -43,6 +43,7 @@ Describe "Phoenixml prerequisites" {
 			Set-ItResult -Skipped -Because "PowerShell Core only"
 			return
 		}
+		Mock Invoke-WebRequest -ModuleName polyglot {}
 		Mock Resolve-NuGetDependencies -ModuleName polyglot { return @() }
 		$Purl = ConvertFrom-PkgUri "pkg:nuget/PhoenixmlDb.Xslt@2.9.0"
 		$arguments = @{
