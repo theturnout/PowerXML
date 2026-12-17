@@ -717,8 +717,22 @@ function Invoke-PXXml {
                     $extension = if ($isXmlPart) { '.xml' } else { '.txt' }
 					$partFile = New-PXTemporaryFile -Extension $extension -TemporaryFiles $temporaryFiles
                     if ($isXmlPart) {
-                        # Decoded bytes keep the document's declared encoding intact
-                        [System.IO.File]::WriteAllBytes($partFile, [byte[]](Get-PXMimePartBytes -MimePart $mimePart))
+                        if ($contentType -match 'charset\s*=') {
+                            # A MIME charset overrides XML encoding detection, so re-encode
+                            # as UTF-8 and make the XML declaration say so
+                            $xmlBytes = [byte[]](Get-PXMimePartBytes -MimePart $mimePart)
+                            $xmlText = (Get-PXMimeCharset -Headers $mimePart.Headers).GetString($xmlBytes).TrimStart([char]0xFEFF)
+                            $declaration = '<?xml version="1.0" encoding="UTF-8"?>'
+                            if ($xmlText -match '^\s*<\?xml\s+version\s*=\s*([''"])([^''"]*)\1') {
+                                $declaration = '<?xml version="' + $matches[2] + '" encoding="UTF-8"?>'
+                                $xmlText = $xmlText -replace '^\s*<\?xml[^?]*\?>', ''
+                            }
+                            [System.IO.File]::WriteAllText($partFile, $declaration + $xmlText, (New-Object System.Text.UTF8Encoding($false)))
+                        }
+                        else {
+                            # Decoded bytes keep the document's declared encoding intact
+                            [System.IO.File]::WriteAllBytes($partFile, [byte[]](Get-PXMimePartBytes -MimePart $mimePart))
+                        }
                     }
                     elseif ($mediaType -match '^text/|^application/json$|^application/.*\+json$') {
                         $partText = Get-PXMimePartText -MimePart $mimePart
